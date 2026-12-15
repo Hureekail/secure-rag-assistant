@@ -1,0 +1,30 @@
+# Conflicts with DOC-C-ECLAIRAGE: both are approved, so an answer must show both values.
+id: DOC-C-PAPIER-PRET
+title: "Conditions de prêt : œuvres sur papier"
+doc_type: loan_conditions
+venues: [C]
+language: fr
+layout: memo
+memo:
+  to: Équipe des expositions
+  from: Service des prêts
+  date: 2026-10-05
+  subject: Conditions de prêt pour les œuvres sur papier
+versions:
+  - version: 1
+    status: approved
+    uploaded_at: "2026-10-05T09:00:00Z"
+    approved_at: "2026-10-06T14:30:00Z"
+sections:
+  - heading: Éclairage
+    blocks:
+      - paragraph: >-
+          Pour les œuvres sur papier prêtées par le centre, l'éclairement peut atteindre 80 lux
+          au maximum, pendant douze semaines au plus.
+  - heading: Climat
+    blocks:
+      - paragraph: Température de 16 à 20 °C, humidité relative de 45 à 55 %.
+  - heading: Transport
+    blocks:
+      - paragraph: >-
+          Transport à plat dans une boîte de conservation, toujours accompagné d'un convoyeur.

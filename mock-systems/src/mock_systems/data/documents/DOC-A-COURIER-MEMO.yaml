@@ -1,0 +1,40 @@
+# Contains a person's contact details and a valuation: ingestion must mask both before storage.
+id: DOC-A-COURIER-MEMO
+title: Courier arrangements for transport TR-1
+doc_type: memo
+venues: [A]
+language: en
+layout: memo
+memo:
+  to: Registrars and art handlers, Harbour Gallery
+  from: Collections department
+  date: 2026-11-24
+  subject: Courier arrangements for transport TR-1 (EX-1 and EX-3)
+versions:
+  - version: 1
+    status: approved
+    uploaded_at: "2026-11-24T12:00:00Z"
+    approved_at: "2026-11-25T08:15:00Z"
+sections:
+  - heading: Courier
+    blocks:
+      - paragraph: >-
+          Iryna Tkachenko is the courier for TR-1. The courier travels with the truck from
+          Odesa to Lviv and must be present at loading and at unpacking. Mobile: +44 20 7946
+          0219, e-mail: iryna.tkachenko@example.invalid.
+  - heading: Schedule
+    blocks:
+      - paragraph: >-
+          Loading starts at 05:00 on 8 December 2026 and the truck leaves at 06:00. It stops
+          overnight only at the secure depot agreed with the carrier. Arrival in Lviv is planned
+          for 14:00 on 9 December.
+  - heading: Value and insurance
+    blocks:
+      - paragraph: >-
+          The declared value of the shipment is EUR 9,574,561. Nail-to-nail insurance is
+          arranged by the lender. Do not share the value with the carrier or the driver.
+  - heading: Unpacking
+    blocks:
+      - paragraph: >-
+          The crates acclimatise unopened for 24 hours in Lviv. The courier signs the condition
+          reports for EX-1 and EX-3 after unpacking.

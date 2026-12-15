@@ -148,7 +148,9 @@ pinned by SHA-256 and checked at build and at start.
 - **Ratings.** Each answer can be rated with a thumb up or down.
 - **Traces.** Optionally, the API sends its logs and one trace per request over OpenTelemetry,
   with a span for each workflow step and model call, to any system you connect (Grafana,
-  Honeycomb, Datadog, Langfuse and others). Off by default; no user text leaves.
+  Honeycomb, Datadog, Langfuse and others). Off by default; no user text leaves. A second
+  switch, `TELEMETRY_TEXT`, adds the prompts and replies, masked exactly as the model provider
+  gets them (ADR-0026).
 
 ![Admin dashboard: questions, outcomes, answer times and tokens](docs/images/dashboard-overview.webp)
 
@@ -181,8 +183,82 @@ Decision records: [docs/adr](docs/adr/README.md).
 - **Database tests** run against a throwaway Postgres container.
 - **Evaluation sets** for masking in four languages, search quality and answer grounding run
   with the tests.
+- **Answer evaluation** with the real model, scored by code and tracked in Langfuse: see below.
 - **Smoke test:** `make smoke` signs in through the SSO and asks questions in English and German
   against the running stack, including one about a PDF with injected instructions.
+
+## Evaluation
+
+`make eval` runs 28 questions through the whole assistant with the real model, plus the masking,
+search and grounding sets, and checks the release gates in
+[evals/gates.yaml](evals/gates.yaml): correct answers, valid sources, correct "I don't know",
+no other venue's data, no restricted value sent to the model or shown in an answer, injected
+tool requests blocked, and answer time. Every score comes from code; no model judges another
+([ADR-0027](docs/adr/0027-langfuse-evaluation-runner.md)).
+
+The questions cover all four languages, answers from documents and from lookups, data of a
+venue the user does not have, a tool the user may not use, and a PDF with planted instructions.
+Each run writes `evals/reports/latest.md` and exits with an error when a gate is missed.
+
+A run of the answer set makes about 60 requests to the free Gemini tier, all to Gemini
+Flash-Lite; the report names the models used.
+
+### Langfuse
+
+[Langfuse](https://langfuse.com) keeps the evaluation results, so runs can be compared over
+time, question by question. It is optional: without its keys every run stays local.
+
+What Langfuse holds:
+
+- **Datasets** `evals/answers`, `evals/retrieval`, `evals/grounding` and `evals/masking`: the
+  eval sets of this repository, updated on every run. A question of the answer set keeps its
+  `id`, so its history survives edits to its wording.
+- **One experiment per run** on each dataset, named after the time and the answer model, with
+  every gate of `evals/gates.yaml` as a score of the run.
+- **One trace per question**: the workflow's steps with their times, and each model call with
+  its masked prompt and reply, tokens and model. Every score of the question sits on its trace,
+  with a comment saying why it failed.
+
+**Set up (once).**
+
+1. Create a project on [Langfuse Cloud](https://cloud.langfuse.com); the free Hobby plan is
+   enough. In the project's settings, create an API key pair.
+2. In the GitHub repository, open Settings → Secrets and variables → Actions, and add the
+   repository secrets `LLM_API_KEY` (the Gemini key), `LANGFUSE_PUBLIC_KEY` and
+   `LANGFUSE_SECRET_KEY`. For a project in the US region, add the variable
+   `LANGFUSE_BASE_URL` = `https://us.cloud.langfuse.com` on the Variables tab.
+
+**Run.** In the Actions tab, open **Evaluation** and click **Run workflow**. You can pick the
+sets, run the first N questions only, or use the simulated model to spend no quota. The
+workflow never starts on its own, so pull requests never spend the quota or see the keys.
+
+**Read the results.**
+
+- In Langfuse, open **Datasets → evals/answers → Runs**. Select two runs to compare their
+  scores side by side, for example before and after a prompt change.
+- Open a failed question to see its trace: what was searched, which tool ran, and exactly what
+  the model got and answered.
+- On GitHub, the run's summary lists the gates and the failed questions, and the full report is
+  kept as an artifact.
+
+**Run on your machine.** Run `make setup` once (see [Quick start](#quick-start)): it downloads
+the embedding model, which `make models` alone does too. Put the Gemini key in
+`secrets/llm_api_key` and, for Langfuse, its keys in `secrets/langfuse_public_key` and
+`secrets/langfuse_secret_key` (or the environment variables of the same names in capitals),
+then:
+
+```bash
+make eval ARGS="answers --limit 5"
+```
+
+**Live traces from the app (optional).** The running API can send its own traces to Langfuse
+too, over OpenTelemetry ([ADR-0025](docs/adr/0025-optional-opentelemetry-export.md)). In
+`.env`, set `OTEL_EXPORTER_OTLP_ENDPOINT` to `https://cloud.langfuse.com/api/public/otel` (or
+the US address), `TELEMETRY_LOGS=false` (Langfuse takes traces only) and, to see prompts and
+replies, `TELEMETRY_TEXT=true` ([ADR-0026](docs/adr/0026-masked-text-in-traces.md)). Put the
+authorization header that Langfuse's
+[OpenTelemetry guide](https://langfuse.com/integrations/native/opentelemetry) gives in
+`secrets/telemetry_headers`. Text leaves only as the model provider gets it: masked.
 
 ## Quick start
 

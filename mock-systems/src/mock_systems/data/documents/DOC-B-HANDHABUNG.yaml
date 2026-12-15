@@ -1,0 +1,67 @@
+# Two-column layout: text extraction must read each column in order, not line by line.
+id: DOC-B-HANDHABUNG
+title: Handhabung von Porzellan, Keramik und Tafelbildern
+doc_type: handling_guide
+venues: [B]
+language: de
+layout: two_column
+versions:
+  - version: 1
+    status: approved
+    uploaded_at: "2026-02-20T10:00:00Z"
+    approved_at: "2026-02-23T08:00:00Z"
+sections:
+  - heading: Grundregeln
+    blocks:
+      - bullets:
+          - Objekte nur mit Nitrilhandschuhen anfassen.
+          - Immer mit beiden Händen von unten halten, nie am Rand, am Henkel oder am Deckel.
+          - Deckel und lose Teile getrennt transportieren.
+          - Nie mehr als ein Objekt gleichzeitig tragen.
+          - Vor jedem Transport den Weg freiräumen und Türen offen halten.
+  - heading: Porzellan und Keramik
+    blocks:
+      - paragraph: >-
+          Gefäße werden einzeln in gepolsterte Kisten mit passgenauer Schaumstoffeinlage
+          verpackt. Hohlräume werden mit säurefreiem Seidenpapier gefüllt, damit sich das Objekt
+          nicht bewegen kann. Jede Kiste trägt die Aufschrift „Zerbrechlich“ und die
+          Objektnummer. Porzellan darf nie gestapelt werden, auch nicht kurzzeitig.
+      - paragraph: >-
+          Risse und alte Klebungen werden vor dem Transport im Zustandsprotokoll vermerkt. Ein
+          geklebtes Gefäß wird nur am Körper gehalten, nie an der Klebestelle.
+  - heading: Tafelbilder
+    blocks:
+      - paragraph: >-
+          Tafelbilder reagieren empfindlich auf Schwankungen der Luftfeuchte. Sie werden aufrecht
+          in klimatisierten Kisten transportiert und erst nach 48 Stunden Akklimatisierung
+          ausgepackt. Beim Tragen fassen zwei Personen das Bild am Zierrahmen, nie an der Tafel
+          selbst.
+  - heading: Zustandsprotokoll
+    blocks:
+      - paragraph: >-
+          Vor und nach jedem Transport wird ein Zustandsprotokoll mit Fotos erstellt. Es
+          beschreibt Risse, Abplatzungen, Retuschen und alte Klebungen. Das Protokoll wird von der
+          Restaurierung und vom Kurier unterschrieben und im Sammlungssystem abgelegt.
+  - heading: Verpackung von Leihgaben
+    blocks:
+      - paragraph: >-
+          Leihgaben werden in Kisten mit doppelter Wand und Klimapuffer verpackt. Die Kiste wird
+          erst im Zielraum und nach der Akklimatisierung geöffnet. Das Verpackungsmaterial wird
+          aufbewahrt, damit das Objekt in derselben Verpackung zurückreisen kann.
+  - heading: Beleuchtung
+    blocks:
+      - paragraph: >-
+          Porzellan und Keramik sind wenig lichtempfindlich und dürfen mit bis zu 300 Lux
+          beleuchtet werden, Tafelbilder mit höchstens 150 Lux.
+  - heading: Transport im Haus
+    blocks:
+      - paragraph: >-
+          Für Wege im Haus wird ein gepolsterter Wagen mit Feststellbremsen verwendet. Schwellen
+          werden langsam überfahren. Der Wagen wird immer von zwei Personen begleitet, eine
+          davon geht voraus und hält die Türen auf.
+  - heading: Schäden
+    blocks:
+      - paragraph: >-
+          Bei einem Schaden die Arbeit sofort unterbrechen, alle Fragmente in einem beschrifteten
+          Beutel sammeln und die Restaurierung informieren. Keine eigenen Reparaturversuche und
+          keine Klebstoffe verwenden.

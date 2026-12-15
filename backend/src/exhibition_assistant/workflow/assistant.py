@@ -408,7 +408,7 @@ class Assistant:
         started = time.perf_counter()
         steps = _Steps()
         with (
-            telemetry.span("question", {"chat_id": str(chat.id)}),
+            telemetry.span("question", {"chat_id": str(chat.id), "session.id": str(chat.id)}),
             recording_model_calls() as calls,
         ):
             try:
@@ -492,6 +492,7 @@ class Assistant:
                 spans = await asyncio.to_thread(self._masker.find_in_question, question)
             masked, new = assign(question, spans, known)
             history = await self._store.messages(chat.id, last=self._limits.history_exchanges)
+        telemetry.annotate(telemetry.text(given=masked))
         with steps.measure("search"):
             passages = await self._search.search(
                 masked, session.venues, limit=self._limits.passages
@@ -518,6 +519,13 @@ class Assistant:
             # A slow provider: the user gets "unavailable" before the web server gives up.
             logger.warning("question_timed_out", seconds=self._limits.answer_seconds)
             raise ModelUnavailableError("timeout") from None
+        telemetry.annotate(
+            telemetry.text(
+                returned={"outcome": verdict.outcome, "answer": verdict.answer}
+                if verdict.answer
+                else {"outcome": verdict.outcome, "reason": verdict.reason}
+            )
+        )
         by_id = {source.id: source for source in sources}
         views = tuple(by_id[source_id].view(verdict.cited) for source_id in verdict.sources())
         message = StoredMessage(

@@ -9,6 +9,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from exhibition_assistant.auth.service import Session
 from exhibition_assistant.llm.model import (
@@ -20,6 +21,7 @@ from exhibition_assistant.llm.model import (
 )
 from exhibition_assistant.llm.prompting import NO_ANSWER
 from exhibition_assistant.llm.simulated import FooledModel, SimulatedModel
+from exhibition_assistant.observability import telemetry
 from exhibition_assistant.privacy.masking import EMAIL, PERSON, PHONE
 from exhibition_assistant.privacy.placeholders import (
     DocumentValueVault,
@@ -844,3 +846,62 @@ async def test_a_lookup_answer_is_not_scored(clock: Clock, tools: ToolRunner) ->
     assert message.outcome == "answered"
     assert support.pairs == []
     assert metrics.saved[0].support is None
+
+
+# Masked text in traces (ADR-0026)
+
+
+async def test_traces_with_text_carry_what_the_provider_gets_and_no_value(
+    clock: Clock, store: MemoryChatStore, model: RecordingModel, tools: ToolRunner
+) -> None:
+    spans = InMemorySpanExporter()
+    telemetry.install(spans, None, environment="test", batch=False, text=True)
+    try:
+        assistant = make_assistant(
+            clock=clock, store=store, search=FakeSearch([HANDLING]), tools=tools, model=model
+        )
+        anna = user_session("anna")
+        chat = await assistant.start_chat(anna)
+        message, _ = await assistant.ask(anna, chat.id, QUESTION)
+    finally:
+        telemetry.uninstall()
+
+    finished = spans.get_finished_spans()
+    question = next(span for span in finished if span.name == "question")
+    attributes = dict(question.attributes or {})
+    assert attributes[telemetry.INPUT] == MASKED
+    assert json.loads(str(attributes[telemetry.OUTPUT])) == {
+        "outcome": "answered",
+        "answer": message.answer,
+    }
+    assert attributes["session.id"] == str(chat.id)
+    calls = [span for span in finished if span.name.startswith("chat ")]
+    assert [dict(span.attributes or {})["purpose"] for span in calls] == ["tool_choice", "answer"]
+    for call in calls:
+        assert MASKED in str(dict(call.attributes or {})[telemetry.INPUT])
+    sent = " ".join(span.to_json() for span in finished)
+    assert PHONE_NUMBER not in sent
+    assert "7946" not in sent
+
+
+async def test_traces_carry_no_text_unless_it_is_turned_on(
+    clock: Clock, store: MemoryChatStore, model: RecordingModel, tools: ToolRunner
+) -> None:
+    spans = InMemorySpanExporter()
+    telemetry.install(spans, None, environment="test", batch=False)
+    try:
+        assistant = make_assistant(
+            clock=clock, store=store, search=FakeSearch([HANDLING]), tools=tools, model=model
+        )
+        anna = user_session("anna")
+        chat = await assistant.start_chat(anna)
+        await assistant.ask(anna, chat.id, QUESTION)
+    finally:
+        telemetry.uninstall()
+
+    finished = spans.get_finished_spans()
+    assert finished
+    for span in finished:
+        assert telemetry.INPUT not in (span.attributes or {})
+        assert telemetry.OUTPUT not in (span.attributes or {})
+    assert "loading bay" not in " ".join(span.to_json() for span in finished)

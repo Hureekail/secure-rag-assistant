@@ -266,10 +266,13 @@ counts and durations, never questions, answers or source text.
 The model client ([ADR-0016](adr/0016-gemini-free-tier-models.md)) defaults to a simulated
 model, which needs no key and makes no outbound connection. A "fooled" variant asks for
 forbidden tools and writes links and made-up sources; the tests run every control against it.
-When the answer model fails, for any reason, a fallback model gets the same request at once;
-the stored message names the model that answered. After a 429, the answer model rests until
-the wait the provider names has passed (Google sends it as `retryDelay` in the error body), and
-answers go straight to the fallback; tool choice runs as before. Gemma 4, still one setting away, writes its reasoning in front of each answer, as
+By default one model, Gemini Flash-Lite, picks tools and writes answers, with no fallback
+([ADR-0028](adr/0028-flash-lite-answers.md)): a failed request is retried a few times within the
+question's time, and when the retries run out the question fails, as `ModelBusyError` after a
+429. With `LLM_ANSWER_FALLBACK_MODEL` set, a failed answer request goes to the fallback model at
+once instead; the stored message names the model that answered. Then, after a 429, the answer
+model rests until the wait the provider names has passed (Google sends it as `retryDelay` in
+the error body), and answers go straight to the fallback; tool choice runs as before. Gemma 4, still one setting away, writes its reasoning in front of each answer, as
 `<thought>…</thought>`, and the API cannot turn that off: the adapter drops such a leading block
 unread.
 
@@ -384,7 +387,7 @@ focus, and a table of the same numbers.
 | Quality | Ruff (including security rules), mypy strict, pytest (with a throwaway Postgres container for database tests), gitleaks, Dependabot |
 | Stand-ins | Keycloak 26 (development mode), FastAPI with PyJWT, ReportLab for the PDFs, pdfplumber in tests |
 | Ingestion and search | pdfplumber and pypdfium2; Presidio 2.2 with the small spaCy models (en, uk, de, fr); multilingual-e5-small (int8) on ONNX Runtime with Hugging Face tokenizers; pgvector HNSW |
-| Models | The Gemini API free tier through its OpenAI-compatible endpoint: `gemini-3.5-flash-lite` picks tools, `gemini-3.5-flash` writes answers, and `gemini-3.5-flash-lite` writes them when Flash fails; a simulated model by default |
+| Models | The Gemini API free tier through its OpenAI-compatible endpoint: `gemini-3.5-flash-lite` picks tools and writes answers ([ADR-0028](adr/0028-flash-lite-answers.md)); a simulated model by default |
 | Metrics | Own Postgres tables and an admin page in the web app; no monitoring service ([ADR-0020](adr/0020-own-metrics-and-admin-page.md)) |
 
 ## Hardening already in place

@@ -57,7 +57,7 @@ xfail_strict = true
 python_version = "3.13"
 strict = true
 warn_unreachable = true
-files = ["src", "tests"]
+files = ["src", "tests", "evals"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
@@ -67,6 +67,7 @@ ignore_missing_imports = true
 
 [dependency-groups]
 dev = [
+    "langfuse>=5.3.0",
     "mock-systems",
     "mypy>=2.4.1",
     "pytest>=9.2.0",

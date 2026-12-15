@@ -1,0 +1,82 @@
+name: Evaluation
+
+# Started by hand only (ADR-0027): a run spends the model provider's free quota, so it never runs
+# on a push or a pull request, and pull requests from forks never see the keys.
+on:
+  workflow_dispatch:
+    inputs:
+      sets:
+        description: Sets to run, separated by spaces (answers retrieval grounding masking)
+        default: answers retrieval grounding masking
+        type: string
+      limit:
+        description: Only the first N items of each set (empty for all)
+        default: ""
+        type: string
+      simulated:
+        description: Use the simulated model instead of the real one (spends no quota)
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    name: Evaluate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Repository secrets; when the Langfuse ones are missing, the run stays local.
+      APP_LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+      LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+      # Repository variable, e.g. https://us.cloud.langfuse.com; empty means Langfuse Cloud EU.
+      LANGFUSE_BASE_URL: ${{ vars.LANGFUSE_BASE_URL }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.11.25"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Install DejaVu fonts (Latin and Cyrillic) for the test PDFs
+        run: |
+          if [ ! -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf ]; then
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends fonts-dejavu-core
+          fi
+      - name: Cache the embedding model
+        uses: actions/cache@v6
+        with:
+          path: backend/models
+          key: models-${{ hashFiles('backend/models.toml') }}
+      - name: Fetch the embedding model (verifies cached files by SHA-256)
+        run: python3 -I scripts/fetch_models.py
+      - run: uv sync --locked
+      - name: Run the evaluation
+        env:
+          SETS: ${{ inputs.sets }}
+          LIMIT: ${{ inputs.limit }}
+          SIMULATED: ${{ inputs.simulated }}
+        run: |
+          args=()
+          read -ra chosen <<< "$SETS"
+          args+=("${chosen[@]}")
+          if [ -n "$LIMIT" ]; then args+=(--limit "$LIMIT"); fi
+          if [ "$SIMULATED" = "true" ]; then args+=(--simulated); fi
+          uv run python -m evals "${args[@]}"
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: evaluation-report
+          path: evals/reports/
+          if-no-files-found: ignore

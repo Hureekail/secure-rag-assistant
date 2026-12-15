@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup secrets models lint typecheck test check documents up smoke down logs clean
+.PHONY: help setup secrets models lint typecheck test check eval documents up smoke down logs clean
 
 help: ## Show the available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -31,6 +31,9 @@ test: ## Unit tests
 	cd frontend && pnpm test
 
 check: lint typecheck test ## Everything CI runs before building images
+
+eval: ## Eval sets with the real model, to Langfuse if keyed (ADR-0027); ARGS="--simulated" etc.
+	cd backend && uv run python -m evals $(ARGS)
 
 documents: ## Render the synthetic PDFs into data/documents, to look at them
 	cd mock-systems && uv run python -m mock_systems.pdfgen --out ../data/documents

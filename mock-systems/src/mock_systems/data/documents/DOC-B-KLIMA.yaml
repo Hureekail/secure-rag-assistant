@@ -1,0 +1,50 @@
+# Version 2 tightens the daily humidity change allowed for panel paintings.
+id: DOC-B-KLIMA
+title: Klimavorgaben für Ausstellungsräume und Depots
+doc_type: climate_spec
+venues: [B]
+language: de
+layout: table
+versions:
+  - version: 1
+    status: approved
+    uploaded_at: "2025-04-10T08:00:00Z"
+    approved_at: "2025-04-11T13:00:00Z"
+  - version: 2
+    status: approved
+    uploaded_at: "2026-08-01T07:30:00Z"
+    approved_at: "2026-08-03T09:00:00Z"
+    replace:
+      "um höchstens 5 % pro Tag": "um höchstens 2 % pro Tag"
+sections:
+  - heading: Geltungsbereich
+    blocks:
+      - paragraph: >-
+          Diese Vorgaben gelten für alle Ausstellungsräume und Depots des Northfield Museum in
+          Leipzig sowie für Leihgaben während ihres Aufenthalts im Haus.
+  - heading: Sollwerte je Raum
+    blocks:
+      - table:
+          columns: [Raum, Temperatur (°C), Relative Luftfeuchte (%), Beleuchtung (lx), Objekte]
+          rows:
+            - [Saal 1, 18–22, 45–55, "150", "Gemälde, Skulptur"]
+            - [Saal 2, 15–25, 40–60, "300", "Keramik, Porzellan"]
+            - [Saal 3, 16–20, 45–55, "50", "Textilien, Grafik"]
+            - [Depot Nord, 16–18, 45–50, "0", "Lagerung, unbeleuchtet"]
+  - heading: Schwankungen
+    blocks:
+      - paragraph: >-
+          Die Temperatur darf sich um höchstens 1,5 °C pro Tag ändern. Bei Tafelbildern darf
+          sich die relative Luftfeuchte um höchstens 5 % pro Tag ändern, bei allen anderen
+          Objekten um höchstens 10 % pro Tag.
+  - heading: Messung und Alarm
+    blocks:
+      - paragraph: >-
+          Datenlogger messen alle 15 Minuten. Dauert eine Abweichung länger als 30 Minuten,
+          wird die Haustechnik alarmiert. Ansprechpartner für das Raumklima ist Dr. Jonas
+          Becker, Telefon +49 30 23125 077, E-Mail jonas.becker@example.invalid.
+  - heading: Akklimatisierung
+    blocks:
+      - paragraph: >-
+          Kisten bleiben nach der Ankunft mindestens 24 Stunden geschlossen im Zielraum,
+          Tafelbilder 48 Stunden.

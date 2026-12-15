@@ -1,0 +1,94 @@
+# Version 2 shortens the loading-bay limit and bans cotton gloves; version 3 is an unapproved
+# draft that shortens the limit again. Search must use version 2, the newest approved one.
+id: DOC-A-HANDLING
+title: Handling guide for paintings and sculpture
+doc_type: handling_guide
+venues: [A]
+language: en
+layout: guide
+versions:
+  - version: 1
+    status: approved
+    uploaded_at: "2025-11-03T09:00:00Z"
+    approved_at: "2025-11-05T14:00:00Z"
+  - version: 2
+    status: approved
+    uploaded_at: "2026-09-14T08:30:00Z"
+    approved_at: "2026-09-16T10:00:00Z"
+    replace:
+      "in the loading bay for up to 24 hours": "in the loading bay for up to 12 hours"
+      "Cotton gloves are acceptable for framed paintings.": >-
+        Cotton gloves are no longer allowed: they snag on frames and reduce grip.
+  - version: 3
+    status: draft
+    uploaded_at: "2026-11-20T16:00:00Z"
+    replace:
+      "in the loading bay for up to 24 hours": "in the loading bay for up to 6 hours"
+      "Cotton gloves are acceptable for framed paintings.": >-
+        Cotton gloves are no longer allowed: they snag on frames and reduce grip.
+sections:
+  - heading: 1. Scope
+    blocks:
+      - paragraph: >-
+          This guide applies to paintings, panel paintings and sculpture handled at Harbour
+          Gallery, including objects on loan. It covers moving objects inside the building,
+          packing for transport, arrival and acclimatisation, and hanging. Textiles and works on
+          paper have their own guides.
+  - heading: 2. Before you move an object
+    blocks:
+      - bullets:
+          - Read the latest condition report and note loose paint, cracks and old repairs.
+          - Plan and clear the route, measure every doorway and book the goods lift.
+          - Never move an object alone. At least two people take part in every move.
+          - >-
+            Wear nitrile gloves when you touch painted surfaces, frames, metal or stone. Cotton
+            gloves are acceptable for framed paintings.
+          - Remove rings, watches and badges that could scratch a surface.
+  - heading: 3. Carrying paintings
+    blocks:
+      - paragraph: >-
+          Carry a painting vertically, facing your body, with one hand under the bottom of the
+          frame and the other at the side. Never lift a painting by the top of the frame, the
+          stretcher or the hanging wire. Two people carry every painting that is longer than
+          1 m on its longest side or heavier than 10 kg; three people carry paintings heavier
+          than 40 kg.
+      - paragraph: >-
+          Panel paintings react quickly to changes in humidity. Keep them in their travel frame
+          until they reach the gallery and never lay them flat on a cold floor.
+  - heading: 4. Carrying sculpture
+    blocks:
+      - paragraph: >-
+          Lift sculpture from its base or its strongest part, never by a protruding limb, a
+          handle or the head. Objects heavier than 20 kg are moved on a padded trolley with
+          brakes, and a sculpture is never tilted by more than 15 degrees. Touch patinated
+          bronze only with nitrile gloves: skin oils stain the patina.
+  - heading: 5. Packing for transport
+    blocks:
+      - paragraph: >-
+          Paintings travel upright in a padded crate with a travel frame. Wrap the object in
+          acid-free tissue and then in polyethylene foam; plastic must never touch a painted
+          surface directly. Mark each crate with "This way up", "Fragile" and the exhibit ID,
+          and record the crate number in the transport system.
+      - note: >-
+          Check the climate setpoint of the vehicle against the exhibit record before loading.
+          If the setpoint is outside the exhibit's temperature or humidity range, do not load.
+  - heading: 6. Arrival and acclimatisation
+    blocks:
+      - paragraph: >-
+          After delivery, a crate may wait in the loading bay for up to 24 hours. It is then
+          moved to the gallery, where it acclimatises unopened for at least 24 hours before
+          unpacking; panel paintings need 48 hours. Unpack in the presence of the courier and
+          complete a condition report before the object is hung.
+  - heading: 7. Hanging and display
+    blocks:
+      - paragraph: >-
+          Use two hanging points and security fixings for every painting. Keep paintings at
+          least 1 m away from heaters, air vents and outside doors. Light on oil paintings must
+          not exceed 150 lux.
+  - heading: 8. Incidents
+    blocks:
+      - paragraph: >-
+          If an object is damaged, stop work, do not try to repair it and keep every fragment.
+          Photograph the damage, secure the area and call the duty registrar, Olena Hrytsenko,
+          on +44 20 7946 0388 or write to olena.hrytsenko@example.invalid. Record the incident
+          in the collections system on the same day.

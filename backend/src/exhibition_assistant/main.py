@@ -25,6 +25,7 @@ def create_app(settings: Settings | None = None, *, services: Services | None = 
         settings.telemetry_headers.get_secret_value(),
         environment=settings.environment,
         logs=settings.telemetry_logs,
+        text=settings.telemetry_text,
     )
 
     @asynccontextmanager

@@ -5,8 +5,10 @@ log lines and one trace per request to that endpoint, so whoever runs the stack 
 log or tracing system of their choice. The console logs stay as they are.
 
 What leaves is what the console logs already carry: IDs, counts, durations, outcomes and model
-names. Our code sets every span attribute itself, never from user text, and spans never record
-exception messages, which may quote a value. Questions, answers, prompts and sources never leave.
+names. Our code sets every span attribute itself, and spans never record exception messages,
+which may quote a value. Questions, answers, prompts and sources leave only when ``text`` is on
+(ADR-0026), and then only as the model provider gets them: masked, before any placeholder is
+filled in again.
 """
 
 import json
@@ -54,10 +56,14 @@ _SEVERITY: Final[Mapping[str, SeverityNumber]] = {
 }
 # Fields every exported line carries in its own place, not as attributes.
 _RECORD_FIELDS: Final = frozenset({"event", "level", "timestamp"})
+# Where Langfuse reads an observation's input and output; other receivers keep them as attributes.
+INPUT: Final = "langfuse.observation.input"
+OUTPUT: Final = "langfuse.observation.output"
 
 _tracer: Tracer = NoOpTracer()
 _emitter: Logger | None = None
 _installed: "Telemetry | None" = None
+_text = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,13 +79,19 @@ class Telemetry:
 
 
 def configure_telemetry(
-    endpoint: str | None, headers: str, *, environment: str, logs: bool = True
+    endpoint: str | None,
+    headers: str,
+    *,
+    environment: str,
+    logs: bool = True,
+    text: bool = False,
 ) -> Telemetry | None:
     """Start the export to ``endpoint``, the base URL of an OTLP/HTTP receiver, if one is set.
 
     ``headers`` uses the format of ``OTEL_EXPORTER_OTLP_HEADERS``: ``key=value`` pairs separated
     by commas, values URL-encoded. Most services put their API key there. ``logs`` off sends
-    traces only, for receivers that take no logs.
+    traces only, for receivers that take no logs. ``text`` on adds the masked text of questions,
+    prompts and answers to the spans (ADR-0026).
     """
     if not endpoint:
         return None
@@ -94,6 +106,7 @@ def configure_telemetry(
         if logs
         else None,
         environment=environment,
+        text=text,
     )
 
 
@@ -103,9 +116,10 @@ def install(
     *,
     environment: str,
     batch: bool = True,
+    text: bool = False,
 ) -> Telemetry:
     """Send spans and log lines to these exporters; tests pass in-memory ones, unbatched."""
-    global _tracer, _emitter, _installed  # noqa: PLW0603 - one export per process
+    global _tracer, _emitter, _installed, _text  # noqa: PLW0603 - one export per process
     uninstall()
     resource = Resource.create(
         {
@@ -126,15 +140,44 @@ def install(
     _tracer = tracer_provider.get_tracer(SCOPE, __version__)
     _emitter = logger_provider.get_logger(SCOPE, __version__) if logs is not None else None
     _installed = Telemetry(tracer_provider, logger_provider)
+    _text = text
     return _installed
+
+
+def trace_into(provider: TracerProvider, *, text: bool) -> None:
+    """Create spans with a provider someone else runs and exports, such as the eval runner's."""
+    global _tracer, _text  # noqa: PLW0603 - one export per process
+    uninstall()
+    _tracer = provider.get_tracer(SCOPE, __version__)
+    _text = text
 
 
 def uninstall() -> None:
     """Stop the export, sending what is left; spans and exported logs become no-ops again."""
-    global _tracer, _emitter, _installed
+    global _tracer, _emitter, _installed, _text
     if _installed is not None:
         _installed.shutdown()
-    _tracer, _emitter, _installed = NoOpTracer(), None, None
+    _tracer, _emitter, _installed, _text = NoOpTracer(), None, None, False
+
+
+def text_enabled() -> bool:
+    """Whether spans carry masked text (ADR-0026); callers skip building it otherwise."""
+    return _text
+
+
+def text(*, given: Any = None, returned: Any = None) -> dict[str, AttributeValue]:
+    """Input and output attributes for masked text, or none while text is off (ADR-0026).
+
+    Pass only what the model provider gets or gave: masked, placeholders not filled in.
+    """
+    if not _text:
+        return {}
+    attributes: dict[str, AttributeValue] = {}
+    if given is not None:
+        attributes[INPUT] = _json(given)
+    if returned is not None:
+        attributes[OUTPUT] = _json(returned)
+    return attributes
 
 
 def signal_url(endpoint: str, signal: str) -> str:
@@ -214,6 +257,10 @@ def export_log(
         },
     )
     return event_dict
+
+
+def _json(value: Any) -> str:
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
 
 
 def _attribute(value: Any) -> AttributeValue:

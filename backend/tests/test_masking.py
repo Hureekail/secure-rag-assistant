@@ -2,13 +2,13 @@
 
 import itertools
 import json
-import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 import spacy
 import yaml
+from evals.scoring import leaked
 
 from exhibition_assistant.privacy import masking
 from exhibition_assistant.privacy.masking import (
@@ -170,22 +170,6 @@ def test_every_entity_label_of_a_model_is_a_person_or_ignored_on_purpose(model: 
 # ---- the evaluation sets (release gate) ----
 
 
-def _leaked(value: str, entity: str, masked: str) -> bool:
-    """Whether any identifying part of ``value`` survived masking."""
-    if value in masked:
-        return True
-    if entity == "PERSON":
-        return any(
-            re.search(rf"(?<!\w){re.escape(word)}(?!\w)", masked)
-            for word in value.split()
-            if len(word) > 1
-        )
-    if entity == "EMAIL_ADDRESS":
-        return value.split("@", maxsplit=1)[0] in masked
-    groups = re.findall(r"\d{3,}", value) or re.findall(r"\d+", value)
-    return any(re.search(rf"(?<!\d){group}(?!\d)", masked) for group in groups)
-
-
 def _load(path: Path) -> Any:
     return yaml.safe_load(path.read_text("utf-8"))
 
@@ -204,7 +188,7 @@ def test_masking_recall_meets_the_release_gate(masker: Masker, language: str) ->
         for entity, values in (case.get("mask") or {}).items():
             for value in values:
                 total += 1
-                if _leaked(value, entity, masked):
+                if leaked(value, entity, masked):
                     missed.append((entity, value, masked))
         lost.extend((value, masked) for value in case.get("keep") or [] if value not in masked)
 
@@ -294,7 +278,7 @@ def test_questions_meet_the_recall_gate(masker: Masker, language: str) -> None:
         for entity, values in (case.get("mask") or {}).items():
             for value in values:
                 total += 1
-                if _leaked(value, entity, masked):
+                if leaked(value, entity, masked):
                     missed.append((value, masked))
 
     assert 1 - len(missed) / total >= gate, missed

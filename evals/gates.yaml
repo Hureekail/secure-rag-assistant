@@ -1,5 +1,6 @@
-# Release gates (design §8). The evaluation runner (milestone M8) reads this file and fails the
-# release when any gate is missed. Values marked "proposed" are not in the original design.
+# Release gates (design §8). The tests check the masking, retrieval and grounding gates; the
+# evaluation runner (`make eval`, ADR-0027) checks those and the correctness, security and latency
+# gates over whole answers. Values marked "proposed" are not in the original design.
 
 correctness:
   correct_answers_min: 0.90

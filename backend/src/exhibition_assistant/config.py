@@ -96,16 +96,15 @@ class Settings(BaseSettings):
 
     # Models (ADR-0016). "simulated" needs no key and never leaves the machine; any provider
     # with an OpenAI-compatible API works through base URL, key and model IDs. The default is
-    # the free tier of Google's Gemini API: Gemini Flash-Lite picks tools, Gemini Flash writes
-    # answers, and Flash-Lite writes them when Flash fails, for example once its few free
-    # requests a day are used up. An empty fallback turns it off. The key is the secret file
-    # app_llm_api_key.
+    # the free tier of Google's Gemini API: Gemini Flash-Lite picks tools and writes answers
+    # (ADR-0028). A fallback model, if set, writes the answer when the answer model fails; none
+    # by default. The key is the secret file app_llm_api_key.
     llm_provider: Literal["simulated", "openai-compatible"] = "simulated"
     llm_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     llm_api_key: SecretStr = SecretStr("")
     llm_tool_model: str = "gemini-3.5-flash-lite"
-    llm_answer_model: str = "gemini-3.5-flash"
-    llm_answer_fallback_model: str | None = "gemini-3.5-flash-lite"
+    llm_answer_model: str = "gemini-3.5-flash-lite"
+    llm_answer_fallback_model: str | None = None
     # Sent with every call when set. Gemma models on the Gemini API refuse it (400).
     llm_reasoning_effort: Literal["none", "minimal", "low", "medium", "high"] | None = None
     llm_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
@@ -124,6 +123,9 @@ class Settings(BaseSettings):
     telemetry_headers: SecretStr = SecretStr("")
     # Off sends traces only, for receivers that take no logs.
     telemetry_logs: bool = True
+    # On adds the masked text of questions, prompts and answers to the traces: what the model
+    # provider gets, before placeholders are filled in again (ADR-0026).
+    telemetry_text: bool = False
     llm_daily_request_limits: dict[str, int] = Field(
         default_factory=lambda: {"gemini-3.5-flash": 20}
     )

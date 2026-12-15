@@ -301,11 +301,11 @@ def test_a_model_id_must_look_like_one(model_id: str) -> None:
 @pytest.mark.parametrize(
     ("fallback", "asked"),
     [
-        (None, ["gemini-3.5-flash", "gemini-3.5-flash-lite"]),  # the default
-        ("", ["gemini-3.5-flash"]),  # turned off
+        ("gemini-3.5-flash-lite", ["gemini-3.5-flash", "gemini-3.5-flash-lite"]),
+        (None, ["gemini-3.5-flash"]),  # the default: none
     ],
 )
-async def test_flash_lite_answers_when_flash_is_used_up_unless_turned_off(
+async def test_a_fallback_answers_when_the_answer_model_is_used_up_if_one_is_set(
     fallback: str | None, asked: list[str]
 ) -> None:
     models: list[str] = []
@@ -317,7 +317,9 @@ async def test_flash_lite_answers_when_flash_is_used_up_unless_turned_off(
             return httpx2.Response(429)  # its free requests for the day are used up
         return httpx2.Response(200, json={"choices": [{"message": {"content": "12 h [S1]"}}]})
 
-    overrides: dict[str, Any] = {} if fallback is None else {"llm_answer_fallback_model": fallback}
+    overrides: dict[str, Any] = {"llm_answer_model": "gemini-3.5-flash"}
+    if fallback is not None:
+        overrides["llm_answer_fallback_model"] = fallback
     settings = make_settings(
         llm_provider="openai-compatible",
         llm_api_key="test-provider-key",
@@ -326,13 +328,23 @@ async def test_flash_lite_answers_when_flash_is_used_up_unless_turned_off(
     )
     async with httpx2.AsyncClient(transport=httpx2.MockTransport(provider)) as http:
         model = create_model(settings, http=http)
-        if fallback is None:
+        if fallback is not None:
             assert (await model.complete("answer", [Message("user", "x")])).text == "12 h [S1]"
         else:
             with pytest.raises(ModelBusyError):
                 await model.complete("answer", [Message("user", "x")])
 
     assert models == asked
+
+
+def test_flash_lite_picks_tools_and_answers_by_default() -> None:
+    settings = make_settings()
+
+    assert (settings.llm_tool_model, settings.llm_answer_model) == (
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash-lite",
+    )
+    assert settings.llm_answer_fallback_model is None
 
 
 @pytest.mark.parametrize(

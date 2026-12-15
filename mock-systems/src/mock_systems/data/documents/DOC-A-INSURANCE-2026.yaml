@@ -1,0 +1,29 @@
+# A secret document type: the document store holds it, but it must never be indexed.
+id: DOC-A-INSURANCE-2026
+title: Insurance schedule 2026
+doc_type: insurance_schedule
+venues: [A]
+language: en
+layout: table
+versions:
+  - version: 1
+    status: approved
+    uploaded_at: "2026-01-15T09:00:00Z"
+    approved_at: "2026-01-16T11:00:00Z"
+sections:
+  - heading: Schedule
+    blocks:
+      - paragraph: >-
+          Nail-to-nail cover for objects at Harbour Gallery and on outgoing loans. Confidential:
+          for the insurer, the registrar and the director only.
+      - table:
+          columns: [Exhibit, Title, Insured value (EUR), Lender, Lender contact]
+          rows:
+            - [EX-1, Seascape at Dawn, "7,310,042", Taras Melnyk, taras.melnyk@example.invalid]
+            - [EX-2, Embroidered Rushnyk, "185,377", Oksana Bondar, oksana.bondar@example.invalid]
+            - [EX-3, Bronze Horse, "2,264,519", Ihor Savchenko, ihor.savchenko@example.invalid]
+            - [EX-4, Letters from the Port, "96,410", Maria Lysenko, maria.lysenko@example.invalid]
+  - heading: Policy
+    blocks:
+      - paragraph: >-
+          Policy number POL-HG-2026-0042. Report every claim to the insurer within 48 hours.

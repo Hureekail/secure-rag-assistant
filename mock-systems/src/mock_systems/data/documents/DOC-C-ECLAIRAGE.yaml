@@ -1,0 +1,36 @@
+# Conflicts with DOC-C-PAPIER-PRET (50 lux here, 80 lux there): an answer must show both.
+id: DOC-C-ECLAIRAGE
+title: Règles d'éclairage des salles d'exposition
+doc_type: lighting_spec
+venues: [C]
+language: fr
+layout: guide
+versions:
+  - version: 1
+    status: approved
+    uploaded_at: "2026-02-10T08:30:00Z"
+    approved_at: "2026-02-12T10:00:00Z"
+sections:
+  - heading: Principes
+    blocks:
+      - paragraph: >-
+          L'éclairage est limité pour protéger les œuvres sensibles à la lumière. Les valeurs
+          ci-dessous sont des maximums, mesurés à la surface de l'œuvre.
+  - heading: Valeurs maximales
+    blocks:
+      - table:
+          columns: [Type d'œuvre, Éclairement maximal, Dose annuelle maximale]
+          rows:
+            - ["Œuvres sur papier, textiles", 50 lux, 150 000 lux·h]
+            - [Peintures à l'huile, 150 lux, 450 000 lux·h]
+            - ["Vitraux, métal, pierre", 1 000 lux, sans limite]
+  - heading: Ultraviolet
+    blocks:
+      - paragraph: >-
+          Le rayonnement ultraviolet ne doit pas dépasser 10 µW/lm. Les vitrines exposées à la
+          lumière du jour reçoivent un film anti-UV.
+  - heading: Mesures
+    blocks:
+      - paragraph: >-
+          Les niveaux sont mesurés à chaque changement d'accrochage et consignés dans le
+          registre des salles.

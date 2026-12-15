@@ -1,0 +1,45 @@
+id: DOC-C-MANIPULATION
+title: Guide de manipulation des œuvres
+doc_type: handling_guide
+venues: [C]
+language: fr
+layout: guide
+versions:
+  - version: 1
+    status: approved
+    uploaded_at: "2026-04-02T09:00:00Z"
+    approved_at: "2026-04-03T16:00:00Z"
+sections:
+  - heading: Champ d'application
+    blocks:
+      - paragraph: >-
+          Ce guide s'applique à toutes les œuvres de l'Old Mill Arts Centre, y compris les
+          œuvres prêtées : vitraux, textiles et œuvres sur papier.
+  - heading: Règles générales
+    blocks:
+      - bullets:
+          - Porter des gants en nitrile pour toute manipulation.
+          - Toujours manipuler une œuvre à deux.
+          - Dégager le parcours avant de déplacer une œuvre.
+          - Ne jamais poser une œuvre directement sur le sol.
+  - heading: Vitraux
+    blocks:
+      - paragraph: >-
+          Les vitraux sont toujours transportés debout, dans une caisse capitonnée. Ne jamais
+          les poser à plat : le plomb se déforme sous le poids du verre.
+  - heading: Textiles
+    blocks:
+      - paragraph: >-
+          Les textiles sont transportés à plat sur un support rigide recouvert de papier non
+          acide. Ne jamais plier un textile.
+  - heading: Œuvres sur papier
+    blocks:
+      - paragraph: >-
+          Ne jamais ouvrir un carnet au-delà de 120 degrés et tourner les pages avec une
+          spatule. Les œuvres sur papier restent dans leur boîte de conservation pendant le
+          transport.
+  - heading: Contact
+    blocks:
+      - paragraph: >-
+          Responsable des collections : Camille Laurent, téléphone +33 1 99 00 41 12, courriel
+          camille.laurent@example.invalid.
