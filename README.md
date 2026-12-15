@@ -21,8 +21,8 @@ The numbers in the diagram mark where checks run at a trust boundary.
 2. **Clean input.** Names, phone numbers, e-mail addresses and amounts in the question are
    replaced with placeholders before anything leaves the server.
 3. **Tool choice and code check.** A small model may suggest one read-only lookup from the
-   user's allowed list. Code checks that the tool exists, that the user may use it and that the
-   arguments are valid. A rejected request goes back to the model as an error, and nothing runs.
+   user's allowed list. Code checks that the tool exists, that the user may use it, that the
+   arguments are valid and that the record ID is one the user named in the chat. A rejected request goes back to the model as an error, and nothing runs.
 4. **Lookups and search.** Allowed lookups query the existing systems with the venue taken from
    the login and return allow-listed fields only. For every question, code also searches the
    PDF index: the user's venues, newest approved version only.
@@ -71,7 +71,8 @@ language, with a link that opens the PDF at that page.
 
 Before an answer is shown, code checks each part. An answer turns into "I don't know" if a part
 has no citation, holds a number or placeholder that its sources do not, quotes text that is not
-in the source word for word, or carries links, images or markup. Each part also gets a support
+in the source word for word, or carries links, images or markup. An answer that rests only on a
+lookup that found nothing is "I don't know" too. Each part also gets a support
 score from the embedding model; weak answers are shown but counted on the dashboard.
 
 ### Languages
@@ -113,7 +114,7 @@ Every control lives in code or infrastructure, never in the prompt.
 | Hidden instructions in PDFs | Hidden text is stripped at indexing; injected phrases flag the document | ⑤ index |
 | Restricted data | Contacts and valuations are masked before indexing and before the model; lookups return safe fields only; the database role cannot read restricted columns | ② masking, ④ tools, ⑤ index |
 | Exfiltration | Plain-text answers, no links or images; no tool takes an address; only the API connects out, to the model provider | Output check, network |
-| Tool arguments | Wrong ID format, extra fields or another venue's record are rejected | ③ code check |
+| Tool arguments | Wrong ID format, an ID the user never named, extra fields or another venue's record are rejected | ③ code check |
 | Sessions | The backend runs the login; tokens never reach the browser; HttpOnly, SameSite=Strict cookies, CSRF tokens, SSO tokens sealed with AES-256-GCM | ① login |
 | Secrets | Keys live in git-ignored Docker secrets, never in prompts or logs; gitleaks runs before each commit and in CI | Infrastructure |
 

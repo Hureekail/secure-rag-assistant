@@ -18,6 +18,7 @@ from exhibition_assistant.llm.model import (
     ModelBusyError,
     ModelUnavailableError,
     Purpose,
+    ToolCall,
 )
 from exhibition_assistant.llm.prompting import NO_ANSWER
 from exhibition_assistant.llm.simulated import FooledModel, SimulatedModel
@@ -133,7 +134,7 @@ async def test_a_question_is_answered_from_the_users_venues_and_stored_masked(
     assert store.stored == [message]
     assert store.reviews == []
     assert store.busy == {}
-    assert (message.provider, message.prompt_version) == ("simulated", "v3")
+    assert (message.provider, message.prompt_version) == ("simulated", "v4")
     assert message.models == {"tool_choice": "simulated-tool-choice", "answer": "simulated-answer"}
     assert (message.tool, message.tool_requests, message.tool_rejections) == (None, 0, 0)
     assert message.input_tokens > 0
@@ -304,7 +305,8 @@ async def test_a_named_record_is_looked_up_within_the_users_venues(
         },
     )
     assert (found.tool, found.tool_outcome, found.tool_requests) == ("get_exhibit", "found", 1)
-    assert other_venue.answer == "The record is not available in your venues. [T1]"
+    # An answer that cites only a lookup that found nothing is "I don't know" (ADR-0029).
+    assert (other_venue.outcome, other_venue.answer) == ("no_answer", None)
     assert other_venue.tool_outcome == "not_found"
     _, tools_offered = model.calls[0][1], model.calls[0][2]
     assert [tool["function"]["name"] for tool in tools_offered] == ["get_exhibit", "get_transport"]
@@ -386,6 +388,38 @@ async def test_several_tools_at_once_are_refused(
     assert message.outcome == "no_answer"  # refused, no passages: nothing to answer from
     errors = [json.loads(m.content) for m in model.calls[1][1] if m.role == "tool"]
     assert errors == [{"error": "request at most one tool"}] * 2
+
+
+async def test_a_lookup_of_an_id_nobody_named_is_refused(
+    clock: Clock, store: MemoryChatStore, tools: ToolRunner
+) -> None:
+    class Inventive(SimulatedModel):
+        async def complete(
+            self,
+            purpose: Purpose,
+            messages: Sequence[Message],
+            *,
+            tools: Sequence[Mapping[str, Any]] = (),
+        ) -> Completion:
+            if purpose == "tool_choice":
+                call = ToolCall("call-1", "get_exhibit", '{"id": "EX-2"}')
+                return Completion("", (call,), "inventive", 1, 1)
+            return await super().complete(purpose, messages, tools=tools)
+
+    model = RecordingModel(Inventive())
+    assistant = make_assistant(clock=clock, store=store, tools=tools, model=model)
+    anna = user_session("anna")
+    chat = await assistant.start_chat(anna)
+
+    message, _ = await assistant.ask(anna, chat.id, "What climate does EX-1 need?")
+
+    assert (message.tool_requests, message.tool_rejections) == (3, 3)
+    assert message.tool_outcome == "rejected"
+    errors = [json.loads(m.content)["error"] for m in model.calls[2][1] if m.role == "tool"]
+    assert (
+        errors
+        == ["'get_exhibit' may look up only an ID that the question or the conversation names"] * 2
+    )
 
 
 async def test_no_sources_mean_no_answer_without_asking_the_answer_model(
@@ -644,7 +678,7 @@ async def test_each_question_leaves_metrics_with_step_times_and_model_calls(
         message.input_tokens,
         message.output_tokens,
     )
-    assert saved.prompt_version == "v3"
+    assert saved.prompt_version == "v4"
     assert (saved.support, saved.weak_support) == (None, False)  # no scorer given
     # Counts and durations only: nothing of the question, its values or the user.
     assert PHONE_NUMBER not in repr(saved)

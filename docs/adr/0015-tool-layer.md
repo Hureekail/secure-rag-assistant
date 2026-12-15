@@ -1,6 +1,7 @@
 # 0015. The tool layer: a registry, the code check, and read-only lookups by ID
 
-- Status: Accepted
+- Status: Accepted, amended by [ADR-0029](0029-fixes-from-the-first-answer-evaluation.md): the
+  code check also requires an ID the conversation names
 - Date: 2026-12-12
 
 ## Context

@@ -108,6 +108,9 @@ class Settings(BaseSettings):
     # Sent with every call when set. Gemma models on the Gemini API refuse it (400).
     llm_reasoning_effort: Literal["none", "minimal", "low", "medium", "high"] | None = None
     llm_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
+    # Tool choice is a short request: one attempt that takes longer is cut off and retried. The
+    # free tier sometimes holds one for 10 to 25 seconds, and a second attempt is usually quick.
+    llm_tool_timeout_seconds: float = Field(default=8.0, gt=0, le=120)
     llm_max_retries: int = Field(default=2, ge=0, le=5)
     llm_tool_max_output_tokens: int = Field(default=1024, ge=64, le=8192)
     llm_answer_max_output_tokens: int = Field(default=2048, ge=128, le=8192)
@@ -129,7 +132,7 @@ class Settings(BaseSettings):
     llm_daily_request_limits: dict[str, int] = Field(
         default_factory=lambda: {"gemini-3.5-flash": 20}
     )
-    prompt_version: str = "v3"
+    prompt_version: str = "v4"
 
     # One question (design section 3).
     chat_history_exchanges: int = Field(default=3, ge=0, le=10)

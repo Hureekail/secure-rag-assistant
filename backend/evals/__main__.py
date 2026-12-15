@@ -21,7 +21,7 @@ from evals.world import EVALS, World, embedding_model, model_settings, world
 from exhibition_assistant.observability import telemetry
 from exhibition_assistant.privacy.masking import Masker
 
-DEFAULT_PAUSE = 4.0  # seconds between questions: Flash-Lite refuses ~24 calls in 30 seconds
+DEFAULT_PAUSE = 8.0  # seconds between questions: 4 still met the free tier's 429 in a run
 
 
 def main(argv: list[str] | None = None) -> int:

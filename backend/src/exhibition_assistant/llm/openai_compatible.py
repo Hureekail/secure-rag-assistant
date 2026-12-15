@@ -4,9 +4,11 @@ The default configuration calls Google's Gemini API, but any compatible endpoint
 config: base URL, key and model IDs. The adapter sends only what the workflow hands it: masked
 text, numbered sources and the definitions of the tools the user may use.
 
-It retries rate limits and server errors a bounded number of times, but never when the
+It retries rate limits, server errors and timeouts a bounded number of times, but never when the
 provider asks for a longer wait than ``MAX_RETRY_AFTER_SECONDS``. It reads at most
-``MAX_RESPONSE_BYTES`` and validates the response shape. A purpose may have a fallback model:
+``MAX_RESPONSE_BYTES`` and validates the response shape. A purpose may have a shorter timeout
+per attempt than the default: tool choice is a short request, so one that hangs is cut off
+and sent again rather than waited for. A purpose may have a fallback model:
 when the main model fails, for any reason, the fallback gets the same request at once. A main
 model that hit its rate limit rests for as long as the provider asks, so its quota is not spent
 on requests that cannot succeed: the fallback answers meanwhile (ADR-0020). A reasoning block in
@@ -78,6 +80,7 @@ class _Function(_Response):
 class _ToolCall(_Response):
     id: str = Field(default="", max_length=200)
     function: _Function
+    extra_content: dict[str, Any] | None = None
 
 
 class _Part(_Response):
@@ -125,6 +128,7 @@ class OpenAICompatibleModel:
         http: httpx2.AsyncClient,
         timeout: float,
         max_output_tokens: Mapping[Purpose, int],
+        attempt_timeouts: Mapping[Purpose, float] | None = None,
         fallback_models: Mapping[Purpose, str] | None = None,
         reasoning_effort: str | None = None,
         max_retries: int = 2,
@@ -146,6 +150,7 @@ class OpenAICompatibleModel:
         }
         self._http = http
         self._timeout = timeout
+        self._attempt_timeouts = dict(attempt_timeouts or {})
         self._max_output_tokens = dict(max_output_tokens)
         self._reasoning_effort = reasoning_effort
         self._max_retries = max_retries
@@ -219,6 +224,7 @@ class OpenAICompatibleModel:
     ) -> Completion:
         """The attempts with one model; raises the last failure when none succeeds."""
         body = self._body(purpose, model, messages, tools)
+        timeout = self._attempt_timeouts.get(purpose, self._timeout)
         started = time.perf_counter()
         attempt = 0
         last_status: int | None = None
@@ -226,7 +232,7 @@ class OpenAICompatibleModel:
             while True:
                 attempt += 1
                 try:
-                    completion = _parse(await self._post(body), model)
+                    completion = _parse(await self._post(body, timeout), model)
                 except _CallFailedError as failure:
                     last_status = failure.status
                     if _worth_retrying(failure) and attempt <= retries:
@@ -262,11 +268,11 @@ class OpenAICompatibleModel:
             body["reasoning_effort"] = self._reasoning_effort
         return body
 
-    async def _post(self, body: Mapping[str, Any]) -> bytes:
+    async def _post(self, body: Mapping[str, Any], timeout: float) -> bytes:
         headers = bearer(self._key.get_secret_value())
         try:
             async with self._http.stream(
-                "POST", self._url, json=body, headers=headers, timeout=self._timeout
+                "POST", self._url, json=body, headers=headers, timeout=timeout
             ) as response:
                 if response.status_code != HTTPStatus.OK:
                     error, _ = await read_limited(response, MAX_ERROR_BYTES)
@@ -364,6 +370,7 @@ def _message(message: Message) -> dict[str, Any]:
                 "id": call.id,
                 "type": "function",
                 "function": {"name": call.name, "arguments": call.arguments},
+                **({"extra_content": dict(call.replay)} if call.replay else {}),
             }
             for call in message.tool_calls
         ]
@@ -440,6 +447,7 @@ def _parse(body: bytes, model: str) -> Completion:
                 if isinstance(call.function.arguments, str)
                 else json.dumps(call.function.arguments)
             ),
+            replay=call.extra_content,
         )
         for index, call in enumerate(choice.message.tool_calls or (), start=1)
     )

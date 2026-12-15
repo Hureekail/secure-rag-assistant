@@ -709,7 +709,7 @@ def make_assistant(  # noqa: PLR0913 - every collaborator can be replaced
     model: ChatModel | None = None,
     limits: Limits | None = None,
     metrics: MetricsStore | None = None,
-    prompt_version: str = "v3",
+    prompt_version: str = "v4",
     support: SupportScorer | None = None,
 ) -> Assistant:
     return Assistant(

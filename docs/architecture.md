@@ -189,7 +189,9 @@ heading path, page range and flags. An index version that is not ready yet is re
 
 1. The model is offered only the tools the user may use, as strict JSON schemas without a venue.
 2. The code check takes the request as untrusted text, in the design's order: the tool exists,
-   is read-only, is allowed, and its arguments are exactly one valid ID. A rejected request goes
+   is read-only, is allowed, its arguments are exactly one valid ID, and that ID is named in the
+   question or the chat's earlier exchanges
+   ([ADR-0029](adr/0029-fixes-from-the-first-answer-evaluation.md)). A rejected request goes
    back as an error that never repeats the arguments.
 3. The executor runs a fixed query or call with the venues of the login: in the SQL `WHERE`
    clause, as the fleet API's filter, and checked again in code for every record. A record of
@@ -234,7 +236,8 @@ inside the API container, and `call` runs one request as the assistant would.
    markup or hidden characters, and must cite only sources it was given. The answer is then cut
    into parts at its citations: every part must cite, and its numbers, placeholders and
    quotations of three words or more must be in its cited sentences, its lookup result or the
-   question. Anything else is stored as blocked, and a suspicious block flags the documents for
+   question. An answer that cites only a lookup that found nothing is stored as "I don't know"
+   (ADR-0029). Anything else is stored as blocked, and a suspicious block flags the documents for
    review. Each part that cites sentences is then scored against them with the local embedding
    model; the lowest score is stored, and an answer below `APP_SUPPORT_THRESHOLD` (0.84) is
    marked as weakly supported, not blocked.
@@ -272,7 +275,9 @@ question's time, and when the retries run out the question fails, as `ModelBusyE
 429. With `LLM_ANSWER_FALLBACK_MODEL` set, a failed answer request goes to the fallback model at
 once instead; the stored message names the model that answered. Then, after a 429, the answer
 model rests until the wait the provider names has passed (Google sends it as `retryDelay` in
-the error body), and answers go straight to the fallback; tool choice runs as before. Gemma 4, still one setting away, writes its reasoning in front of each answer, as
+the error body), and answers go straight to the fallback; tool choice runs as before. A tool-choice attempt gets 8
+seconds before it is sent again; a tool call goes back to the model with the provider data it
+came with, such as Gemini 3's thought signature, which the API requires (ADR-0029). Gemma 4, still one setting away, writes its reasoning in front of each answer, as
 `<thought>…</thought>`, and the API cannot turn that off: the adapter drops such a leading block
 unread.
 

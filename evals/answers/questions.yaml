@@ -36,7 +36,7 @@ questions:
     question: Are cotton gloves allowed when handling framed paintings?
     expect: answer
     sources: [DOC-A-HANDLING]
-    facts: [[nitrile, Nitrile]]
+    facts: [[no longer, not allowed, not permitted, must not, never]]
 
   - id: en-dock-hours
     user: anna

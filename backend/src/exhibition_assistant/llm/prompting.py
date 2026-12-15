@@ -16,9 +16,9 @@ from dataclasses import dataclass, field
 from importlib import resources
 from typing import Final, Literal
 
-PROMPT_VERSIONS: Final = ("v1", "v2", "v3")
+PROMPT_VERSIONS: Final = ("v1", "v2", "v3", "v4")
 # Prompt versions whose answers cite numbered sentences instead of whole passages (ADR-0021).
-SENTENCE_CITATION_VERSIONS: Final = frozenset({"v3"})
+SENTENCE_CITATION_VERSIONS: Final = frozenset({"v3", "v4"})
 # The whole reply of the answer model when the sources do not answer the question.
 NO_ANSWER: Final = "NO_ANSWER"
 

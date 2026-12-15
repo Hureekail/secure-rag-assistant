@@ -64,7 +64,7 @@ from exhibition_assistant.privacy.placeholders import (
     assign,
 )
 from exhibition_assistant.retrieval.search import IndexNotReadyError, Passage, PassageSentence
-from exhibition_assistant.tools.check import ToolRequest
+from exhibition_assistant.tools.check import ToolRequest, named_ids
 from exhibition_assistant.tools.runner import Caller, RecordSource, ToolRunner
 from exhibition_assistant.workflow.grounding import SupportScorer, check_grounding, support_pairs
 from exhibition_assistant.workflow.metrics import MetricsStore, QuestionMetrics, Step
@@ -513,6 +513,8 @@ class Assistant:
                     usage.add("answer", completion)
                     with steps.measure("check"):
                         verdict = await self._check(completion, sources, masked)
+                    if _rests_on_missing_record(verdict, choice.lookup):
+                        verdict = _Verdict("no_answer")
                 else:
                     verdict = _Verdict("no_answer")
         except TimeoutError:
@@ -622,8 +624,16 @@ class Assistant:
         usage: _Usage,
         steps: _Steps,
     ) -> _ToolChoice:
+        conversation = [
+            question,
+            *(m.question for m in history),
+            *(m.answer or "" for m in history),
+        ]
         caller = Caller(
-            venues=session.venues, tools=session.tools, access_token=session.access_token
+            venues=session.venues,
+            tools=session.tools,
+            access_token=session.access_token,
+            named_ids=named_ids(conversation),
         )
         definitions = self._tools.definitions(caller)
         choice = _ToolChoice()
@@ -786,6 +796,16 @@ def _judge(
         logger.warning("answer_blocked", reason=reason)
         return _Verdict("blocked", reason=reason)
     return _Verdict("answered", answer=text, cited=check.cited, parts=check.parts)
+
+
+def _rests_on_missing_record(verdict: _Verdict, lookup: LookupSource | None) -> bool:
+    """An answer that cites only a lookup that found nothing: it says "I don't know" in words."""
+    return (
+        verdict.outcome == "answered"
+        and lookup is not None
+        and lookup.outcome != "found"
+        and set(verdict.sources()) <= {lookup.id}
+    )
 
 
 def _reviews(

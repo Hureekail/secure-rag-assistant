@@ -157,6 +157,29 @@ async def test_a_tool_choice_request_offers_the_tools_and_replays_earlier_calls(
     ]
 
 
+async def test_a_tool_call_goes_back_with_its_thought_signature() -> None:
+    # Gemini 3 refuses a replayed call without the signature it sent with the call (400).
+    signature = {"google": {"thought_signature": "EqMBCqAB"}}
+    tool_call = {
+        "id": "call_1",
+        "type": "function",
+        "function": {"name": "get_exhibit", "arguments": '{"id": "EX-2"}'},
+        "extra_content": signature,
+    }
+    provider = Provider(ok(completion_body(None, tool_calls=[tool_call])), ok())
+    chosen = model(provider)
+    messages = [Message("user", "EX-2?")]
+
+    completion = await chosen.complete("tool_choice", messages, tools=[TOOL])
+    messages += [
+        Message("assistant", "", tool_calls=completion.tool_calls),
+        Message("tool", '{"error": "not allowed"}', tool_call_id="call_1"),
+    ]
+    await chosen.complete("tool_choice", messages, tools=[TOOL])
+
+    assert provider.bodies()[1]["messages"][1]["tool_calls"] == [tool_call]
+
+
 async def test_the_answer_model_is_never_offered_tools() -> None:
     provider = Provider(ok())
     with pytest.raises(ValueError, match="no tools"):
@@ -353,6 +376,24 @@ async def test_lasting_server_errors_and_network_errors_mean_unavailable() -> No
             await model(provider).complete("answer", [Message("user", "x")])
         assert not isinstance(raised.value, ModelBusyError)
         assert len(provider.requests) == 3
+
+
+async def test_a_tool_choice_attempt_that_hangs_is_cut_off_and_sent_again() -> None:
+    timeouts: list[float] = []
+
+    def slow_once(request: httpx2.Request) -> httpx2.Response:
+        timeouts.append(request.extensions["timeout"]["read"])
+        if len(timeouts) == 1:
+            raise httpx2.ReadTimeout("held", request=request)
+        return ok()
+
+    provider = Provider(slow_once)
+    chosen = model(provider, attempt_timeouts={"tool_choice": 8.0})
+
+    await chosen.complete("tool_choice", [Message("user", "x")], tools=[TOOL])
+    await chosen.complete("answer", [Message("user", "x")])
+
+    assert timeouts == [8.0, 8.0, 5.0]
 
 
 @pytest.mark.parametrize("status", [400, 401, 403, 404])

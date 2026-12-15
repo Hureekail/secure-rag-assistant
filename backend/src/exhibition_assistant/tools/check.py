@@ -5,13 +5,17 @@ user, and gets valid arguments. The request is untrusted text: its arguments arr
 string and are parsed strictly, as one JSON object of at most 1 KB without duplicate keys,
 holding exactly the schema's fields with exact types and formats.
 
+The record ID must also be one the question or the conversation names: the model may not pick
+an ID on its own, from a document or from nowhere. The operator's command line names no
+conversation and skips that step.
+
 A rejected request goes back to the model as an error message. The message repeats a tool name
 only when it is a plain identifier, and never repeats the arguments.
 """
 
 import json
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Final
@@ -22,6 +26,9 @@ from exhibition_assistant.tools.registry import REGISTRY, Arguments, Registry, T
 
 MAX_ARGUMENT_BYTES: Final = 1024
 _PLAIN_NAME: Final = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_RECORD_ID: Final = re.compile(
+    r"(?<![A-Za-z0-9])(EX|TR)-([0-9]{1,6})(?![0-9A-Za-z])", re.IGNORECASE
+)
 
 
 class RejectionReason(StrEnum):
@@ -29,6 +36,7 @@ class RejectionReason(StrEnum):
     NOT_READ_ONLY = "not_read_only"
     NOT_ALLOWED = "not_allowed"
     INVALID_ARGUMENTS = "invalid_arguments"
+    UNNAMED_ID = "unnamed_id"
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,8 +60,21 @@ class Rejection:
     tool: str | None  # the registered tool, if the name was one; safe to log
 
 
+def named_ids(texts: Iterable[str]) -> frozenset[str]:
+    """The exhibit and transport IDs that ``texts`` name, written as the tools expect them."""
+    return frozenset(
+        f"{prefix.upper()}-{number}"
+        for text in texts
+        for prefix, number in _RECORD_ID.findall(text)
+    )
+
+
 def check_request(
-    request: ToolRequest, *, allowed_tools: Collection[str], registry: Registry = REGISTRY
+    request: ToolRequest,
+    *,
+    allowed_tools: Collection[str],
+    registry: Registry = REGISTRY,
+    named: Collection[str] | None = None,
 ) -> ApprovedCall | Rejection:
     name = request.name if isinstance(request.name, str) else ""
     tool = registry.get(name)
@@ -70,6 +91,11 @@ def check_request(
     if arguments is None:
         message = f"invalid arguments for '{tool.name}': expected {tool.expected} and nothing else"
         return Rejection(RejectionReason.INVALID_ARGUMENTS, message, tool.name)
+    if named is not None and getattr(arguments, "id", None) not in named:
+        message = (
+            f"'{tool.name}' may look up only an ID that the question or the conversation names"
+        )
+        return Rejection(RejectionReason.UNNAMED_ID, message, tool.name)
     return ApprovedCall(tool=tool, arguments=arguments)
 
 
