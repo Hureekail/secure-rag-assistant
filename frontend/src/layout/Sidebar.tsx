@@ -67,6 +67,7 @@ export function Sidebar({
   const toggleButton = useRef<HTMLButtonElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
   const toggled = useRef(false)
+  const shownMode = useRef<SidebarMode | null>(null)
 
   // A new version or a retry lists the chats again; the list shown stays until then.
   useEffect(() => {
@@ -95,12 +96,16 @@ export function Sidebar({
 
   // The open and close buttons swap places: focus follows to the one now shown.
   useEffect(() => {
+    const changed = shownMode.current !== null && shownMode.current !== mode
+    shownMode.current = mode
     if (mode === 'drawer') {
       closeButton.current?.focus()
-    } else if (toggled.current) {
+    } else if (changed && toggled.current) {
       toggleButton.current?.focus()
     }
-    toggled.current = false
+    if (changed) {
+      toggled.current = false
+    }
   }, [mode])
 
   function toggle() {
