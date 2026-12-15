@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- build: resolve the locked dependencies into a virtual environment ----
-FROM python:3.13-slim-trixie AS build
+FROM python:3.15-slim-trixie AS build
 COPY --from=ghcr.io/astral-sh/uv:0.11.25 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -24,13 +24,13 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 # ---- models: the pinned embedding model, checked against the digests in models.toml ----
 # Containers have no internet access, so the model files are part of the image.
-FROM python:3.13-slim-trixie AS models
+FROM python:3.15-slim-trixie AS models
 WORKDIR /fetch
 COPY models.toml scripts/fetch_models.py ./
 RUN python -I fetch_models.py --manifest models.toml --dest /models
 
 # ---- runtime: only the virtual environment and the models, run as an unprivileged user ----
-FROM python:3.13-slim-trixie AS runtime
+FROM python:3.15-slim-trixie AS runtime
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 COPY --from=build /app/.venv /app/.venv
