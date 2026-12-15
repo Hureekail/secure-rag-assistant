@@ -7,7 +7,7 @@ check before anyone sees it.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, get_args
 
 Purpose = Literal["tool_choice", "answer"]
@@ -20,6 +20,9 @@ class ToolCall:
     id: str
     name: str
     arguments: str  # JSON text exactly as the model wrote it; the code check parses it
+    # Opaque provider data that must go back with the call when the conversation is replayed:
+    # Gemini 3 refuses a replayed call without its thought signature (400).
+    replay: Mapping[str, Any] | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True, slots=True)

@@ -129,7 +129,7 @@ In code or infrastructure, never the prompt. Numbers refer to the checkpoints in
 | Retention | Chats scrubbed and deleted after 30 days; no full text stored | Our log store |
 | Provider, region | Enterprise EU contract: zero retention, no training on our data | Contract, EU endpoint |
 | Secrets | Keys stay in the secret manager, never in prompts; temporary user tokens | Secret manager, ④ tool layer |
-| Tool arguments | Bad ID format, unexpected fields or another venue's record: blocked | ③ code check |
+| Tool arguments | Bad ID format, an ID the conversation never named, unexpected fields or another venue's record: blocked | ③ code check |
 
 **Residual risk.** A contact or value that Presidio misses inside a widely shared PDF reaches the
 LLM provider and readers who could already open that file. It remains because no detector finds

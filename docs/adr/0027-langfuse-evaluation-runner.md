@@ -61,7 +61,7 @@ each answer. The repository is public; anyone may run it without a Langfuse acco
 - A prompt or model change can be measured before it ships, and compared with earlier runs in
   Langfuse, run by run and question by question.
 - A run of the answer set costs about 60 requests to the model provider and takes a few
-  minutes: the runner waits 4 seconds between questions for the free tier's rate limit. The
+  minutes: the runner waits 8 seconds between questions for the free tier's rate limit. The
   report names the models used.
 - A real model is not deterministic, even at temperature 0, so one run can miss a gate that the
   next one meets. The gates are a signal to look at the failed items, not proof.

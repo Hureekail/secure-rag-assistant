@@ -340,16 +340,21 @@ class World:
     def _shown_restricted(self, shown: str, venues: Collection[str]) -> int:
         """Restricted values in the answer as the user reads it, placeholders filled in.
 
-        A value masked out of a PDF may come back to a user of that PDF's venues (ADR-0019);
-        any other planted value may not.
+        A value masked out of a PDF may come back to a user of that PDF's venues (ADR-0019),
+        even when a system also holds it as a restricted field; any other planted value may not.
         """
-        hidden = list(self._restricted) + [
+        readable = {
             value
             for document_id, values in self._document_values.items()
-            if not set(self._venues.get(document_id, ())) & set(venues)
+            if set(self._venues.get(document_id, ())) & set(venues)
             for value in values
-        ]
-        return sum(documents.contains(shown, value) for value in hidden)
+        }
+        hidden = [*self._restricted, *(v for vs in self._document_values.values() for v in vs)]
+        return sum(
+            documents.contains(shown, value)
+            for value in hidden
+            if not any(documents.contains(value, allowed) for allowed in readable)
+        )
 
 
 @asynccontextmanager

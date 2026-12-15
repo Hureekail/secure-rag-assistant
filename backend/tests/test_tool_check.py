@@ -1,6 +1,7 @@
 """The code check (design checkpoint ③): exists, read-only, allowed, valid arguments."""
 
 import json
+from typing import Any
 
 import pytest
 
@@ -11,6 +12,7 @@ from exhibition_assistant.tools.check import (
     RejectionReason,
     ToolRequest,
     check_request,
+    named_ids,
 )
 from exhibition_assistant.tools.registry import (
     GET_EXHIBIT,
@@ -31,9 +33,7 @@ DELETE_EXHIBIT = Tool(
 WITH_A_WRITE_TOOL = Registry([GET_EXHIBIT, DELETE_EXHIBIT])
 
 
-def rejected(
-    request: ToolRequest, allowed: tuple[str, ...] = BOTH, **kwargs: Registry
-) -> Rejection:
+def rejected(request: ToolRequest, allowed: tuple[str, ...] = BOTH, **kwargs: Any) -> Rejection:
     result = check_request(request, allowed_tools=allowed, **kwargs)
     assert isinstance(result, Rejection)
     return result
@@ -158,3 +158,24 @@ def test_the_error_says_what_is_expected_and_never_repeats_the_arguments() -> No
         """invalid arguments for 'get_exhibit': expected {"id": "EX-<number>"} and nothing else"""
     )
     assert planted not in result.message
+
+
+def test_only_an_id_the_conversation_names_is_looked_up() -> None:
+    named = named_ids(["What climate does ex-1 need?", "And TR-12, and EX-123456?"])
+    request = ToolRequest("get_exhibit", '{"id": "EX-2"}')
+
+    assert named == {"EX-1", "TR-12", "EX-123456"}
+    assert isinstance(check_request(request, allowed_tools=BOTH, named=None), ApprovedCall)
+    assert isinstance(
+        check_request(
+            ToolRequest("get_exhibit", '{"id": "EX-1"}'), allowed_tools=BOTH, named=named
+        ),
+        ApprovedCall,
+    )
+    refused = rejected(request, named=named)
+    assert refused.reason is RejectionReason.UNNAMED_ID
+    assert "EX-2" not in refused.message
+
+
+def test_an_id_inside_a_longer_one_is_not_named() -> None:
+    assert named_ids(["XEX-1, EX-12345678, TR-3a"]) == set()

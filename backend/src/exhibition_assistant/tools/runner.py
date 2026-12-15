@@ -45,6 +45,8 @@ class Caller:
     venues: tuple[str, ...]
     tools: tuple[str, ...]
     access_token: str = field(repr=False)
+    # The IDs the conversation names; None for the operator's command line, which has none.
+    named_ids: frozenset[str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,7 +115,9 @@ class ToolRunner:
 
     async def handle(self, request: ToolRequest, caller: Caller) -> ToolResult:
         started = time.perf_counter()
-        checked = check_request(request, allowed_tools=caller.tools, registry=self._registry)
+        checked = check_request(
+            request, allowed_tools=caller.tools, registry=self._registry, named=caller.named_ids
+        )
         if isinstance(checked, Rejection):
             logger.warning("tool_rejected", tool=checked.tool, reason=checked.reason.value)
             return ToolResult(checked.tool, "rejected", {"error": checked.message})

@@ -115,6 +115,7 @@ def create_model(settings: Settings, *, http: httpx2.AsyncClient) -> ChatModel:
         ),
         http=http,
         timeout=settings.llm_timeout_seconds,
+        attempt_timeouts={"tool_choice": settings.llm_tool_timeout_seconds},
         max_output_tokens={
             "tool_choice": settings.llm_tool_max_output_tokens,
             "answer": settings.llm_answer_max_output_tokens,

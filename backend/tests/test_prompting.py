@@ -50,6 +50,13 @@ def test_v3_cites_sentences_and_earlier_versions_cite_passages() -> None:
     assert not load_prompts("v1").sentence_citations
 
 
+def test_v4_never_cites_a_lookup_that_found_nothing() -> None:
+    v4 = load_prompts("v4")
+    assert v4.sentence_citations
+    assert "never cite\n  it" in v4.answer
+    assert "may say so and cite it" not in v4.answer
+
+
 def test_an_unknown_prompt_version_is_refused() -> None:
     with pytest.raises(ValueError, match="unknown prompt version"):
         load_prompts("v0")

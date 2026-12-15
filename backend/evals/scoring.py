@@ -118,14 +118,18 @@ def _tool_comment(output: Mapping[str, Any]) -> str:
 
 
 def fact_present(fact: str | Sequence[str], answer: str | None) -> bool:
-    """A fact, or one of its spellings, in the answer; numbers match as whole numbers."""
+    """A fact, or one of its spellings, in the answer; numbers match as whole numbers.
+
+    A number may carry zero decimals, as a record writes it: 18 matches "18.0" and "50,0", but
+    not "18.5", "180" or "2,000".
+    """
     if not answer:
         return False
     spellings = [fact] if isinstance(fact, str) else list(fact)
     text = answer.replace("\u00a0", " ").replace("\u202f", " ")
     for spelling in spellings:
         before = r"(?<![\d.,])" if spelling[:1].isdigit() else ""
-        after = r"(?![\d]|[.,]\d)" if spelling[-1:].isdigit() else ""
+        after = r"(?:[.,]0{1,2})?(?![\d]|[.,]\d)" if spelling[-1:].isdigit() else ""
         if re.search(before + re.escape(spelling) + after, text, re.IGNORECASE):
             return True
     return False

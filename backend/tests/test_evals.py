@@ -69,6 +69,10 @@ def item(name: str, want: dict[str, Any], got: dict[str, Any], **metadata: Any) 
         (["2,500"], "lifts 2,500.5 kg", False),
         (["2,500"], "lifts 2,500 kg", True),
         (["nitrile"], "Wear Nitrile gloves.", True),
+        ("18", "from 18.0 °C", True),
+        ("50", "mindestens 50,0 %", True),
+        ("18", "from 18.5 °C", False),
+        ("2", "lifts 2,000 kg", False),
         ("9", None, False),
     ],
 )
