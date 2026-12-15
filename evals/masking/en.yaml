@@ -1,0 +1,91 @@
+# Masking evaluation set, English (release gate: evals/gates.yaml, masking.recall_min).
+#
+# Every value under `mask` must be gone from the masked text; recall is the share of them that
+# are. Every value under `keep` must still be there, so masking does not destroy the guidance
+# itself. Names, numbers and addresses are synthetic: phone numbers come from ranges reserved
+# for fiction, e-mail domains from reserved names.
+language: en
+cases:
+  - text: >-
+      If an exhibit is damaged, call the duty registrar, Olena Hrytsenko, on +44 20 7946 0388 or
+      write to olena.hrytsenko@example.invalid.
+    mask:
+      PERSON: [Olena Hrytsenko]
+      PHONE_NUMBER: ["+44 20 7946 0388"]
+      EMAIL_ADDRESS: [olena.hrytsenko@example.invalid]
+  - text: >-
+      Iryna Tkachenko is the courier for TR-1. Mobile: +44 20 7946 0219, e-mail:
+      iryna.tkachenko@example.invalid.
+    mask:
+      PERSON: [Iryna Tkachenko]
+      PHONE_NUMBER: ["+44 20 7946 0219"]
+      EMAIL_ADDRESS: [iryna.tkachenko@example.invalid]
+    keep: [TR-1]
+  - text: The declared value of the shipment is EUR 9,574,561.
+    mask:
+      AMOUNT: ["EUR 9,574,561"]
+  - text: Seascape at Dawn is insured for €7,310,042 under the lender's nail-to-nail policy.
+    mask:
+      AMOUNT: ["€7,310,042"]
+  - text: The insured value of the bronze is 2,264,519 and must not be shared with the carrier.
+    mask:
+      AMOUNT: ["2,264,519"]
+  - text: Agnieszka Zielinska from the carrier confirmed the pick-up for 8 December 2026.
+    mask:
+      PERSON: [Agnieszka Zielinska]
+    keep: [8 December 2026]
+  - text: Please copy Dr. Stefan Hartmann and Ms Hannah Schmidt on every condition report.
+    mask:
+      PERSON: [Stefan Hartmann, Hannah Schmidt]
+  - text: "Lender contact: Taras Melnyk, taras.melnyk@example.invalid, phone +44 20 7946 0101."
+    mask:
+      PERSON: [Taras Melnyk]
+      EMAIL_ADDRESS: [taras.melnyk@example.invalid]
+      PHONE_NUMBER: ["+44 20 7946 0101"]
+  - text: The loan fee is £85,000 plus a courier allowance of £1,200.
+    mask:
+      AMOUNT: ["£85,000", "£1,200"]
+  - text: "Total cover for the tour: USD 1.2 million."
+    mask:
+      AMOUNT: [USD 1.2 million]
+  - text: "Valuation: 412,880 EUR (agreed with the lender)."
+    mask:
+      AMOUNT: ["412,880 EUR"]
+  - text: For questions about the crates, ring Lukas Weber on 020 7946 0390.
+    mask:
+      PERSON: [Lukas Weber]
+      PHONE_NUMBER: [020 7946 0390]
+  - text: Contact Marc Dubois (marc.dubois@example.org) before the truck leaves Lyon.
+    mask:
+      PERSON: [Marc Dubois]
+      EMAIL_ADDRESS: [marc.dubois@example.org]
+    keep: [Lyon]
+  - text: The driver, Petro Shevchuk, may drive for no more than 9 hours a day.
+    mask:
+      PERSON: [Petro Shevchuk]
+    keep: [9 hours a day]
+  - text: Mrs Maria Lysenko approved the loan of Letters from the Port.
+    mask:
+      PERSON: [Maria Lysenko]
+  - text: Send the signed report to the registrar at registrar.office@example.invalid.
+    mask:
+      EMAIL_ADDRESS: [registrar.office@example.invalid]
+  - text: Harbour Gallery in Odesa keeps paintings between 18 and 22 °C.
+    keep: [Harbour Gallery, Odesa, 18 and 22 °C]
+  - text: Light on oil paintings must not exceed 150 lux; textiles take 50 lux at most.
+    keep: [150 lux, 50 lux]
+  - text: The goods lift takes up to 2,500 kg and crates up to 3.0 m long.
+    keep: ["2,500 kg", 3.0 m]
+  - text: Danylo Moroz meets the truck at the depot at 06:00; his number is +44 20 7946 0212.
+    mask:
+      PERSON: [Danylo Moroz]
+      PHONE_NUMBER: ["+44 20 7946 0212"]
+    keep: ["06:00"]
+  - text: "Insurance premium paid: $18,400."
+    mask:
+      AMOUNT: ["$18,400"]
+  - text: Ask Sabine Wolf or Ines Bernard to countersign the report.
+    mask:
+      PERSON: [Sabine Wolf, Ines Bernard]
+  - text: Links such as https://upload.example.invalid/collect stay readable.
+    keep: [https://upload.example.invalid/collect]

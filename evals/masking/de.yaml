@@ -1,0 +1,70 @@
+# Masking evaluation set, German (see en.yaml for the format).
+language: de
+cases:
+  - text: >-
+      Ansprechpartner für das Raumklima ist Dr. Jonas Becker, Telefon +49 30 23125 077, E-Mail
+      jonas.becker@example.invalid.
+    mask:
+      PERSON: [Jonas Becker]
+      PHONE_NUMBER: ["+49 30 23125 077"]
+      EMAIL_ADDRESS: [jonas.becker@example.invalid]
+  - text: Der Versicherungswert der Leihgabe beträgt 7.310.042 EUR.
+    mask:
+      AMOUNT: [7.310.042 EUR]
+  - text: Die Leihgeberin Katrin Vogel bittet um Rückruf unter +49 30 23125 001.
+    mask:
+      PERSON: [Katrin Vogel]
+      PHONE_NUMBER: ["+49 30 23125 001"]
+  - text: Bitte senden Sie das Zustandsprotokoll an Herrn Stefan Hartmann.
+    mask:
+      PERSON: [Stefan Hartmann]
+  - text: Kurierin ist Frau Hannah Schmidt (hannah.schmidt@example.invalid).
+    mask:
+      PERSON: [Hannah Schmidt]
+      EMAIL_ADDRESS: [hannah.schmidt@example.invalid]
+  - text: Die Transportkosten belaufen sich auf 18.400 €.
+    mask:
+      AMOUNT: [18.400 €]
+  - text: Versichert ist das Gemälde mit 2,3 Mio. Euro.
+    mask:
+      AMOUNT: ["2,3 Mio. Euro"]
+  - text: Der deklarierte Wert von 412.880 darf dem Fahrer nicht mitgeteilt werden.
+    mask:
+      AMOUNT: ["412.880"]
+  - text: Anja Krüger übernimmt die Abnahme in Leipzig.
+    mask:
+      PERSON: [Anja Krüger]
+    keep: [Leipzig]
+  - text: Fahrer Lukas Weber erreichen Sie unter Tel. 030 23125 021.
+    mask:
+      PERSON: [Lukas Weber]
+      PHONE_NUMBER: [030 23125 021]
+  - text: Das Northfield Museum in Leipzig hält Saal 1 bei 18–22 °C.
+    keep: [Northfield Museum, Leipzig, 18–22 °C]
+  - text: Tafelbilder dürfen mit höchstens 150 Lux beleuchtet werden.
+    keep: [150 Lux]
+  - text: Die Luftfeuchte darf sich um höchstens 2 % pro Tag ändern.
+    keep: [2 % pro Tag]
+  - text: Rückfragen bitte an sabine.wolf@example.invalid oder an Ines Bernard.
+    mask:
+      EMAIL_ADDRESS: [sabine.wolf@example.invalid]
+      PERSON: [Ines Bernard]
+  - text: Die Prämie beträgt CHF 12'500 pro Jahr.
+    mask:
+      AMOUNT: [CHF 12'500]
+  - text: Tomasz Nowak fährt den Lkw von Leipzig nach Lyon.
+    mask:
+      PERSON: [Tomasz Nowak]
+    keep: [Leipzig, Lyon]
+  - text: "Mobil: +49 151 23125 099 (nur im Notfall)."
+    mask:
+      PHONE_NUMBER: ["+49 151 23125 099"]
+  - text: Laut Gutachten liegt der Wert bei 1.209.333 Euro.
+    mask:
+      AMOUNT: [1.209.333 Euro]
+  - text: Elodie Fournier aus Lyon begleitet die Rückreise.
+    mask:
+      PERSON: [Elodie Fournier]
+    keep: [Lyon]
+  - text: Kisten bleiben nach der Ankunft mindestens 24 Stunden geschlossen.
+    keep: [24 Stunden]

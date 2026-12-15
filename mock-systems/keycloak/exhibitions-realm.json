@@ -1,0 +1,162 @@
+{
+  "realm": "exhibitions",
+  "displayName": "Exhibitions SSO (stand-in, synthetic users)",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "rememberMe": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "loginWithEmailAllowed": false,
+  "duplicateEmailsAllowed": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 10,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "passwordPolicy": "length(12) and notUsername",
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "groups": [
+    {
+      "name": "venues",
+      "subGroups": [{ "name": "A" }, { "name": "B" }, { "name": "C" }]
+    },
+    {
+      "name": "tools",
+      "subGroups": [{ "name": "get_exhibit" }, { "name": "get_transport" }]
+    },
+    {
+      "name": "roles",
+      "subGroups": [{ "name": "admin" }]
+    }
+  ],
+  "users": [
+    {
+      "username": "anna",
+      "enabled": true,
+      "firstName": "Anna",
+      "lastName": "Demo",
+      "email": "anna@example.invalid",
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "${DEMO_USER_PASSWORD}", "temporary": false }],
+      "groups": ["/venues/A", "/tools/get_exhibit", "/tools/get_transport"]
+    },
+    {
+      "username": "bohdan",
+      "enabled": true,
+      "firstName": "Bohdan",
+      "lastName": "Demo",
+      "email": "bohdan@example.invalid",
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "${DEMO_USER_PASSWORD}", "temporary": false }],
+      "groups": ["/venues/B", "/tools/get_exhibit"]
+    },
+    {
+      "username": "claire",
+      "enabled": true,
+      "firstName": "Claire",
+      "lastName": "Demo",
+      "email": "claire@example.invalid",
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "${DEMO_USER_PASSWORD}", "temporary": false }],
+      "groups": ["/venues/A", "/venues/C", "/tools/get_exhibit", "/tools/get_transport"]
+    },
+    {
+      "username": "admin",
+      "enabled": true,
+      "firstName": "Admin",
+      "lastName": "Demo",
+      "email": "admin@example.invalid",
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "${DEMO_USER_PASSWORD}", "temporary": false }],
+      "groups": [
+        "/roles/admin",
+        "/venues/A",
+        "/venues/B",
+        "/venues/C",
+        "/tools/get_exhibit",
+        "/tools/get_transport"
+      ]
+    },
+    {
+      "username": "service-account-assistant-ingestion",
+      "enabled": true,
+      "serviceAccountClientId": "assistant-ingestion"
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "assistant-web",
+      "name": "Safe exhibition assistant",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${ASSISTANT_WEB_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["${ASSISTANT_PUBLIC_URL}/api/auth/callback"],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${ASSISTANT_PUBLIC_URL}/"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "full.path": "true",
+            "claim.name": "groups",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "existing-systems-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "existing-systems",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "assistant-ingestion",
+      "name": "Assistant document ingestion",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${ASSISTANT_INGESTION_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "existing-systems-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "existing-systems",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

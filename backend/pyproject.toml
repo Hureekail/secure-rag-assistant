@@ -1,0 +1,75 @@
+[project]
+name = "exhibition-assistant"
+version = "0.1.0"
+description = "Backend of the safe exhibition assistant: venue-scoped, read-only answers with sources, where code enforces every check."
+requires-python = ">=3.13,<3.14"
+license = "MIT"
+dependencies = [
+    "alembic>=1.20.1",
+    "de-core-news-sm",
+    "en-core-web-sm",
+    "fastapi>=0.165.1",
+    "fr-core-news-sm",
+    "httpx2>=2.17.0",
+    "numpy>=2.3",
+    "onnxruntime>=1.32.0",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.1",
+    "opentelemetry-sdk>=1.46.1",
+    "pdfplumber>=0.11.11",
+    "presidio-analyzer>=2.2.366",
+    "psycopg-pool>=3.3.3",
+    "psycopg[binary]>=3.3.9",
+    "pydantic-settings>=2.16.4",
+    "pyjwt[crypto]>=2.15.1",
+    "spacy>=3.8.18",
+    "sqlalchemy>=2.1.9",
+    "structlog>=26.1.0",
+    "tokenizers>=0.23.3",
+    "uk-core-news-sm",
+    "uvicorn[standard]>=0.55.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.25,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = ">=0.11.25"
+
+[tool.uv.sources]
+en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
+de-core-news-sm = { url = "https://github.com/explosion/spacy-models/releases/download/de_core_news_sm-3.8.0/de_core_news_sm-3.8.0-py3-none-any.whl" }
+fr-core-news-sm = { url = "https://github.com/explosion/spacy-models/releases/download/fr_core_news_sm-3.8.0/fr_core_news_sm-3.8.0-py3-none-any.whl" }
+uk-core-news-sm = { url = "https://github.com/explosion/spacy-models/releases/download/uk_core_news_sm-3.8.0/uk_core_news_sm-3.8.0-py3-none-any.whl" }
+mock-systems = { path = "../mock-systems", editable = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+filterwarnings = [
+    "error",
+    # FastAPI's own telemetry module still imports the old name; ours uses opentelemetry.logs.
+    "ignore:The opentelemetry._logs module is deprecated:DeprecationWarning",
+]
+xfail_strict = true
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unreachable = true
+files = ["src", "tests"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+# Compiled libraries without type information.
+module = ["onnxruntime", "onnxruntime.*", "pypdfium2", "pypdfium2.*", "reportlab", "reportlab.*"]
+ignore_missing_imports = true
+
+[dependency-groups]
+dev = [
+    "mock-systems",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+    "types-pyyaml>=6.0.12.20261122",
+]

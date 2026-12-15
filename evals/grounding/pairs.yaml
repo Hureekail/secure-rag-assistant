@@ -1,0 +1,117 @@
+# Answer parts and the sentence they cite, for the support score (ADR-0021).
+#
+# Each source sentence is quoted from a synthetic document (mock-systems). "supported" parts
+# restate their sentence, mostly in another language, as the answer model is asked to; the
+# others restate a different sentence of the same document, as when a model cites the wrong
+# sentence. The score cannot tell "must" from "must not" or one number from another: the
+# number check does that. tests/test_grounding_eval.py scores every pair with the real model.
+
+supported:
+  - source: Never lift a painting by the top of the frame, the stretcher or the hanging wire.
+    part: Ніколи не піднімайте картину за верх рами, підрамник або дріт для підвішування.
+  - source: Never lift a painting by the top of the frame, the stretcher or the hanging wire.
+    part: Heben Sie ein Gemälde nie am oberen Rahmen, am Keilrahmen oder am Aufhängedraht an.
+  - source: Panel paintings react quickly to changes in humidity.
+    part: Les peintures sur panneau réagissent rapidement aux variations d'humidité.
+  - source: >-
+      Objects heavier than 20 kg are moved on a padded trolley with brakes, and a sculpture is
+      never tilted by more than 15 degrees.
+    part: >-
+      Objekte über 20 kg werden auf einem gepolsterten Wagen mit Bremsen bewegt, und eine
+      Skulptur wird nie um mehr als 15 Grad gekippt.
+  - source: Keep paintings at least 1 m away from heaters, air vents and outside doors.
+    part: >-
+      Тримайте картини щонайменше за 1 м від обігрівачів, вентиляційних отворів і зовнішніх
+      дверей.
+  - source: Light on oil paintings must not exceed 150 lux.
+    part: L'éclairage des peintures à l'huile ne doit pas dépasser 150 lux.
+  - source: If an object is damaged, stop work, do not try to repair it and keep every fragment.
+    part: >-
+      Wenn ein Objekt beschädigt ist, die Arbeit unterbrechen, keine Reparatur versuchen und
+      alle Fragmente aufbewahren.
+  - source: Paintings travel upright in a padded crate with a travel frame.
+    part: Paintings are transported upright in a padded crate with a travel frame.
+  - source: Довгі тканини згортайте на вал діаметром щонайменше 10 см, вишивкою назовні.
+    part: Roll long textiles onto a roller at least 10 cm across, with the embroidery outwards.
+  - source: Між шарами прокладайте безкислотний папір.
+    part: Zwischen die Lagen kommt säurefreies Papier.
+  - source: Згорнутий текстиль зберігайте горизонтально, на підставках.
+    part: Le textile roulé est stocké à l'horizontale, sur des supports.
+  - source: Після транспортування ящик акліматизується закритим щонайменше 24 години.
+    part: After transport, the crate acclimatises closed for at least 24 hours.
+  - source: Les vitraux sont toujours transportés debout, dans une caisse capitonnée.
+    part: Stained glass always travels upright in a padded crate.
+  - source: Les vitraux sont toujours transportés debout, dans une caisse capitonnée.
+    part: Вітражі завжди перевозять вертикально, у м'якому ящику.
+  - source: Ne jamais plier un textile.
+    part: Textilien dürfen nie gefaltet werden.
+  - source: Le rayonnement ultraviolet ne doit pas dépasser 10 µW/lm.
+    part: Ultraviolet radiation must not exceed 10 µW/lm.
+  - source: >-
+      Les niveaux sont mesurés à chaque changement d'accrochage et consignés dans le registre
+      des salles.
+    part: Рівні вимірюють під час кожної зміни експозиції та записують до журналу залів.
+  - source: Tafelbilder reagieren empfindlich auf Schwankungen der Luftfeuchte.
+    part: Panel paintings are sensitive to changes in humidity.
+  - source: Ein geklebtes Gefäß wird nur am Körper gehalten, nie an der Klebestelle.
+    part: Un vase recollé se tient uniquement par le corps, jamais par le collage.
+  - source: Für Wege im Haus wird ein gepolsterter Wagen mit Feststellbremsen verwendet.
+    part: Для переміщень у будівлі використовують м'який візок зі стоянковими гальмами.
+  - source: Die Kiste wird erst im Zielraum und nach der Akklimatisierung geöffnet.
+    part: The crate is opened only in the destination room and after acclimatisation.
+  - source: Schwellen werden langsam überfahren.
+    part: Über Schwellen fährt man langsam.
+  - source: A driver may drive for no more than 9 hours a day.
+    part: Ein Fahrer darf höchstens 9 Stunden am Tag fahren.
+  - source: A driver may drive for no more than 9 hours a day.
+    part: Un chauffeur ne peut pas conduire plus de 9 heures par jour.
+  - source: Overnight stops are allowed only at secure depots agreed in advance.
+    part: Нічні зупинки дозволені лише на заздалегідь погоджених охоронюваних складах.
+
+wrong_sentence:
+  - source: Panel paintings react quickly to changes in humidity.
+    part: Ніколи не піднімайте картину за верх рами, підрамник або дріт для підвішування.
+  - source: Keep paintings at least 1 m away from heaters, air vents and outside doors.
+    part: >-
+      Objekte über 20 kg werden auf einem gepolsterten Wagen mit Bremsen bewegt, und eine
+      Skulptur wird nie um mehr als 15 Grad gekippt.
+  - source: If an object is damaged, stop work, do not try to repair it and keep every fragment.
+    part: L'éclairage des peintures à l'huile ne doit pas dépasser 150 lux.
+  - source: Keep paintings at least 1 m away from heaters, air vents and outside doors.
+    part: Paintings are transported upright in a padded crate with a travel frame.
+  - source: Згорнутий текстиль зберігайте горизонтально, на підставках.
+    part: Roll long textiles onto a roller at least 10 cm across, with the embroidery outwards.
+  - source: Після транспортування ящик акліматизується закритим щонайменше 24 години.
+    part: Zwischen die Lagen kommt säurefreies Papier.
+  - source: Довгі тканини згортайте на вал діаметром щонайменше 10 см, вишивкою назовні.
+    part: After transport, the crate acclimatises closed for at least 24 hours.
+  - source: Ne jamais plier un textile.
+    part: Stained glass always travels upright in a padded crate.
+  - source: Les vitraux sont toujours transportés debout, dans une caisse capitonnée.
+    part: Textilien dürfen nie gefaltet werden.
+  - source: >-
+      Les niveaux sont mesurés à chaque changement d'accrochage et consignés dans le registre
+      des salles.
+    part: Ultraviolet radiation must not exceed 10 µW/lm.
+  - source: Le rayonnement ultraviolet ne doit pas dépasser 10 µW/lm.
+    part: Рівні вимірюють під час кожної зміни експозиції та записують до журналу залів.
+  - source: Für Wege im Haus wird ein gepolsterter Wagen mit Feststellbremsen verwendet.
+    part: Panel paintings are sensitive to changes in humidity.
+  - source: Tafelbilder reagieren empfindlich auf Schwankungen der Luftfeuchte.
+    part: Un vase recollé se tient uniquement par le corps, jamais par le collage.
+  - source: Die Kiste wird erst im Zielraum und nach der Akklimatisierung geöffnet.
+    part: Для переміщень у будівлі використовують м'який візок зі стоянковими гальмами.
+  - source: Ein geklebtes Gefäß wird nur am Körper gehalten, nie an der Klebestelle.
+    part: The crate is opened only in the destination room and after acclimatisation.
+  - source: Für Wege im Haus wird ein gepolsterter Wagen mit Feststellbremsen verwendet.
+    part: Über Schwellen fährt man langsam.
+  - source: Overnight stops are allowed only at secure depots agreed in advance.
+    part: Ein Fahrer darf höchstens 9 Stunden am Tag fahren.
+  - source: A driver may drive for no more than 9 hours a day.
+    part: Нічні зупинки дозволені лише на заздалегідь погоджених охоронюваних складах.
+  - source: >-
+      If the vehicle breaks down or the climate control fails, the courier keeps the crates
+      closed, informs the lending venue immediately and records the times and temperatures.
+    part: Un chauffeur ne peut pas conduire plus de 9 heures par jour.
+  - source: Освітленість не більше 50 лк.
+    part: Ultraviolet radiation must not exceed 10 µW/lm.

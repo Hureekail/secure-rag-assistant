@@ -1,0 +1,26 @@
+# Model files that are not Python packages, pinned by revision, size and SHA-256.
+#
+# `make models` downloads them into backend/models/ for local tests; the backend image downloads
+# them at build time (see the Dockerfile). The spaCy models used for masking are Python packages,
+# pinned in pyproject.toml and uv.lock. Changing anything here changes the index version, so the
+# worker builds a new index (ADR-0013).
+
+[embedding]
+name = "multilingual-e5-small"
+repository = "intfloat/multilingual-e5-small"
+revision = "614241f622f53c4eeff9890bdc4f31cfecc418b3"
+license = "MIT"
+dimensions = 384
+
+# Dynamically quantized to int8: a quarter of the float32 export (470 MB), same tokenizer.
+[[embedding.files]]
+path = "onnx/model_qint8_avx512_vnni.onnx"
+save_as = "model.onnx"
+size = 118346824
+sha256 = "dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88"
+
+[[embedding.files]]
+path = "onnx/tokenizer.json"
+save_as = "tokenizer.json"
+size = 17082730
+sha256 = "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39"

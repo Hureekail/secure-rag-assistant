@@ -1,0 +1,67 @@
+# Masking evaluation set, French (see en.yaml for the format).
+language: fr
+cases:
+  - text: >-
+      Responsable des collections : Camille Laurent, téléphone +33 1 99 00 41 12, courriel
+      camille.laurent@example.invalid.
+    mask:
+      PERSON: [Camille Laurent]
+      PHONE_NUMBER: ["+33 1 99 00 41 12"]
+      EMAIL_ADDRESS: [camille.laurent@example.invalid]
+  - text: "La valeur d'assurance de l'œuvre est de 774 205 €."
+    mask:
+      AMOUNT: [774 205 €]
+  - text: "Le convoyeur Julien Moreau accompagnera le camion jusqu'à Lyon."
+    mask:
+      PERSON: [Julien Moreau]
+    keep: [Lyon]
+  - text: Merci de contacter Mme Élodie Fournier avant le départ.
+    mask:
+      PERSON: [Élodie Fournier]
+  - text: Le prêteur, M. Hugo Lefèvre, refuse toute communication de la valeur.
+    mask:
+      PERSON: [Hugo Lefèvre]
+  - text: "La valeur déclarée s'élève à 1,2 million d'euros."
+    mask:
+      AMOUNT: ["1,2 million d'euros"]
+  - text: "Montant assuré : 538 914 EUR."
+    mask:
+      AMOUNT: [538 914 EUR]
+  - text: Appelez Léa Rousseau au 01 99 00 21 03 en cas de retard.
+    mask:
+      PERSON: [Léa Rousseau]
+      PHONE_NUMBER: [01 99 00 21 03]
+  - text: Le chauffeur Nicolas Garnier ne roule jamais plus de 9 heures par jour.
+    mask:
+      PERSON: [Nicolas Garnier]
+    keep: [9 heures par jour]
+  - text: Écrivez à ines.bernard@example.invalid pour le planning.
+    mask:
+      EMAIL_ADDRESS: [ines.bernard@example.invalid]
+  - text: "L'Old Mill Arts Centre de Lyon limite l'éclairement à 50 lux."
+    keep: [Old Mill Arts Centre, Lyon, 50 lux]
+  - text: La prime annuelle est de 3 150 €.
+    mask:
+      AMOUNT: [3 150 €]
+  - text: "Marc Dubois confirmera l'heure d'arrivée par téléphone au +33 1 99 00 31 02."
+    mask:
+      PERSON: [Marc Dubois]
+      PHONE_NUMBER: ["+33 1 99 00 31 02"]
+  - text: Les vitraux sont toujours transportés debout, dans une caisse capitonnée.
+    keep: [vitraux, caisse capitonnée]
+  - text: Le coût du transport est estimé à 12 400 euros.
+    mask:
+      AMOUNT: [12 400 euros]
+  - text: "Contact chez le transporteur : Agnieszka Zielinska."
+    mask:
+      PERSON: [Agnieszka Zielinska]
+  - text: "Valeur d'assurance convenue : 2 264 519."
+    mask:
+      AMOUNT: [2 264 519]
+  - text: "Dose annuelle maximale : 150 000 lux·h."
+    keep: [150 000 lux·h]
+  - text: "Sabine Wolf et Danylo Moroz signeront le constat d'état à l'arrivée."
+    mask:
+      PERSON: [Sabine Wolf, Danylo Moroz]
+  - text: Ne jamais ouvrir un carnet au-delà de 120 degrés.
+    keep: [120 degrés]

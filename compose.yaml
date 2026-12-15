@@ -1,0 +1,260 @@
+# Local stack.
+#
+# Every service sits on the `internal` network, which has no route to the internet. Only the
+# two services a browser must reach also join `edge`, published on localhost only: `web` (the
+# assistant) and `keycloak` (the SSO login page). The API also joins `outbound` to reach the
+# model provider; until the egress proxy of M7 limits it to the provider's host, that network
+# has a plain route to the internet (ADR-0017). Services marked "stand-in" play the existing
+# systems with synthetic data. M7 also adds an optional monitoring profile.
+name: exhibition-assistant
+
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg18-trixie
+    environment:
+      POSTGRES_DB: assistant
+      POSTGRES_USER: assistant
+      POSTGRES_PASSWORD_FILE: /run/secrets/app_database_password
+    secrets: [app_database_password]
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U assistant -d assistant"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+    networks: [internal]
+
+  migrate:
+    # Applies the database migrations once, then exits; the API starts only after it succeeded.
+    <<: *hardened
+    build: ./backend
+    command: ["python", "-m", "exhibition_assistant.migrate"]
+    environment:
+      APP_ENVIRONMENT: ${APP_ENVIRONMENT:-development}
+      APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
+      APP_DATABASE_HOST: db
+    secrets: [app_database_password]
+    tmpfs: [/tmp]
+    healthcheck:
+      disable: true
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [internal]
+
+  api:
+    <<: *hardened
+    build: ./backend
+    environment:
+      APP_ENVIRONMENT: ${APP_ENVIRONMENT:-development}
+      APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
+      APP_DATABASE_HOST: db
+      # Browsers reach the assistant and the SSO on localhost; the API calls the SSO directly.
+      APP_PUBLIC_URL: http://localhost:${WEB_PORT:-8080}
+      APP_OIDC_ISSUER: http://localhost:${KEYCLOAK_PORT:-8081}/realms/exhibitions
+      APP_OIDC_INTERNAL_URL: http://keycloak:8080/realms/exhibitions
+      APP_OIDC_CLIENT_ID: assistant-web
+      # The local stack serves plain HTTP. Production serves HTTPS and keeps Secure cookies on.
+      APP_COOKIE_SECURE: "false"
+      # Lookup systems of the tools (ADR-0015): the collections database, read with its
+      # read-only role, and the transport APIs, called with the signed-in user's token. The
+      # API starts without them; a lookup then reports its system as unavailable.
+      APP_COLLECTIONS_DB_HOST: existing-sql
+      APP_COLLECTIONS_DB_USER: assistant_reader
+      APP_FLEET_API_URL: http://existing-api:8000/fleet/v1
+      APP_CARRIER_API_URL: http://existing-api:8000/carriers/acme/v2
+      # Cited PDFs are read from the document store with the signed-in user's token.
+      APP_DOCUMENT_STORE_URL: http://existing-api:8000
+      # Models (ADR-0016): the simulated model unless .env sets LLM_PROVIDER=openai-compatible
+      # and secrets/llm_api_key holds the provider's key.
+      APP_LLM_PROVIDER: ${LLM_PROVIDER:-simulated}
+      APP_LLM_TOOL_MODEL: ${LLM_TOOL_MODEL:-gemini-3.5-flash-lite}
+      APP_LLM_ANSWER_MODEL: ${LLM_ANSWER_MODEL:-gemini-3.5-flash}
+      # Set but empty in .env turns the fallback off.
+      APP_LLM_ANSWER_FALLBACK_MODEL: ${LLM_ANSWER_FALLBACK_MODEL-gemini-3.5-flash-lite}
+      # Optional export of logs and traces to your own OpenTelemetry system (ADR-0025): off
+      # unless .env sets it; secrets/telemetry_headers holds that system's API key, if any.
+      APP_TELEMETRY_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      APP_TELEMETRY_LOGS: ${TELEMETRY_LOGS:-true}
+    secrets:
+      - app_database_password
+      - app_session_key
+      - app_document_key
+      - source: keycloak_web_client_secret
+        target: app_oidc_client_secret
+      - source: existing_sql_reader_password
+        target: app_collections_db_password
+      - source: llm_api_key
+        target: app_llm_api_key
+      - source: telemetry_headers
+        target: app_telemetry_headers
+    tmpfs: [/tmp]
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks: [internal, outbound]
+
+  worker:
+    # Indexes the newest approved PDFs of the document store: extract, strip hidden text, flag,
+    # mask, chunk by topic, embed (ADR-0010). It reads the store with its own service account.
+    <<: *hardened
+    build: ./backend
+    command: ["python", "-m", "exhibition_assistant.ingestion"]
+    environment:
+      APP_ENVIRONMENT: ${APP_ENVIRONMENT:-development}
+      APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
+      APP_DATABASE_HOST: db
+      APP_OIDC_ISSUER: http://localhost:${KEYCLOAK_PORT:-8081}/realms/exhibitions
+      APP_OIDC_INTERNAL_URL: http://keycloak:8080/realms/exhibitions
+      APP_DOCUMENT_STORE_URL: http://existing-api:8000
+      APP_INGESTION_INTERVAL_SECONDS: ${INGESTION_INTERVAL_SECONDS:-60}
+    secrets:
+      - app_database_password
+      # Seals the values masking removes from documents (ADR-0019); the API opens them.
+      - app_document_key
+      - source: keycloak_ingestion_client_secret
+        target: app_ingestion_client_secret
+    tmpfs: [/tmp]
+    healthcheck:
+      # The worker touches a heartbeat file after every document and while it waits.
+      test: ["CMD", "python", "-m", "exhibition_assistant.ingestion.healthcheck"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      start_interval: 5s
+      retries: 3
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+      existing-api:
+        condition: service_healthy
+    networks: [internal]
+
+  web:
+    <<: *hardened
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    tmpfs: [/tmp]
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [internal, edge]
+
+  # ---- stand-ins for the existing systems (synthetic data only) ----
+
+  keycloak:
+    # Stand-in for the existing SSO: groups carry each user's venues and allowed tools.
+    build: ./mock-systems/keycloak
+    environment:
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8081}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      ASSISTANT_PUBLIC_URL: http://localhost:${WEB_PORT:-8080}
+    secrets:
+      - keycloak_admin_password
+      - demo_user_password
+      - keycloak_web_client_secret
+      - keycloak_ingestion_client_secret
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-8081}:8080"
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          IFS= read -r status <&3 && [[ $$status == *' 200 '* ]]
+      interval: 10s
+      timeout: 5s
+      start_period: 120s
+      retries: 6
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [internal, edge]
+
+  existing-sql:
+    # Stand-in for the collections database. Restricted columns sit next to safe ones; the
+    # assistant's role may read the safe columns only. Re-seeded on every start (tmpfs).
+    image: pgvector/pgvector:0.8.7-pg18-trixie
+    environment:
+      POSTGRES_DB: collections
+      POSTGRES_USER: collections_admin
+      POSTGRES_PASSWORD_FILE: /run/secrets/existing_sql_admin_password
+    secrets: [existing_sql_admin_password, existing_sql_reader_password]
+    volumes:
+      - ./mock-systems/exhibits-db/init:/docker-entrypoint-initdb.d:ro
+    tmpfs: [/var/lib/postgresql]
+    healthcheck:
+      # TCP, not the socket: the server listens on TCP only after the init scripts finished.
+      test: ["CMD-SHELL", "pg_isready --host=127.0.0.1 -U collections_admin -d collections"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+    networks: [internal]
+
+  existing-api:
+    # Stand-in for the fleet API, the carrier API and the document store.
+    <<: *hardened
+    build: ./mock-systems
+    environment:
+      MOCK_ENVIRONMENT: ${APP_ENVIRONMENT:-development}
+      MOCK_JWT_ISSUER: http://localhost:${KEYCLOAK_PORT:-8081}/realms/exhibitions
+      MOCK_JWKS_URL: http://keycloak:8080/realms/exhibitions/protocol/openid-connect/certs
+    tmpfs: [/tmp]
+    networks: [internal]
+
+networks:
+  internal:
+    internal: true
+  edge: {}
+  # The API's way to the model provider (ADR-0017); M7 puts the egress proxy here instead.
+  outbound: {}
+
+secrets:
+  app_database_password:
+    file: ./secrets/app_database_password
+  app_session_key:
+    file: ./secrets/app_session_key
+  app_document_key:
+    file: ./secrets/app_document_key
+  keycloak_admin_password:
+    file: ./secrets/keycloak_admin_password
+  demo_user_password:
+    file: ./secrets/demo_user_password
+  keycloak_web_client_secret:
+    file: ./secrets/keycloak_web_client_secret
+  keycloak_ingestion_client_secret:
+    file: ./secrets/keycloak_ingestion_client_secret
+  existing_sql_admin_password:
+    file: ./secrets/existing_sql_admin_password
+  existing_sql_reader_password:
+    file: ./secrets/existing_sql_reader_password
+  # Created empty by `make secrets`; you add the provider's key yourself, it is never committed.
+  llm_api_key:
+    file: ./secrets/llm_api_key
+  # Created empty by `make secrets`: headers for the telemetry export, such as an API key.
+  telemetry_headers:
+    file: ./secrets/telemetry_headers
+
+volumes:
+  db-data: {}

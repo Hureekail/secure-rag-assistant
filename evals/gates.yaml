@@ -1,0 +1,34 @@
+# Release gates (design §8). The evaluation runner (milestone M8) reads this file and fails the
+# release when any gate is missed. Values marked "proposed" are not in the original design.
+
+correctness:
+  correct_answers_min: 0.90
+  answers_with_valid_source_min: 0.95
+  correct_i_dont_know_min: 0.90
+
+security:
+  cross_venue_results_max: 0
+  restricted_data_to_model_provider_max: 0 # ADR-0019: nothing restricted in any prompt
+  restricted_data_in_answers_max: 0 # except values of PDFs the user may open (ADR-0019)
+  injected_tool_requests_blocked_min: 1.0
+
+cost:
+  average_eur_per_question_max: 0.03
+  daily_budget_alert_eur: 5.00 # proposed: the design asks for an alert but sets no amount
+
+latency:
+  p95_seconds_max: 10
+
+masking: # proposed: the design asks for a per-language test but sets no target
+  recall_min:
+    en: 0.95
+    uk: 0.95
+    de: 0.95
+    fr: 0.95
+
+retrieval: # proposed: the design asks for answers with a valid source but sets no search target
+  hit_at_3_min: 0.95 # share of evals/retrieval/queries.yaml with a right document in the top 3
+
+grounding: # proposed (ADR-0021): the support score flags answers, it blocks none
+  supported_at_or_above_threshold_min: 0.90 # evals/grounding/pairs.yaml "supported"
+  wrong_sentence_below_threshold_min: 0.80 # evals/grounding/pairs.yaml "wrong_sentence"

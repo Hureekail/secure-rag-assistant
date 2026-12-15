@@ -1,0 +1,41 @@
+# Shared Ruff settings for every Python project in this repository.
+target-version = "py313"
+line-length = 100
+# Source roots, so imports of our own packages sort as first-party.
+src = ["backend/src", "backend/tests", "mock-systems/src", "mock-systems/tests"]
+
+[lint]
+select = [
+  "E", "W",  # pycodestyle
+  "F",       # pyflakes
+  "I",       # import sorting
+  "N",       # naming
+  "UP",      # pyupgrade
+  "B",       # bugbear
+  "S",       # bandit security checks
+  "A",       # shadowed builtins
+  "C4",      # comprehensions
+  "DTZ",     # timezone-aware datetimes only
+  "T20",     # no print statements
+  "PT",      # pytest style
+  "SIM",     # simplifications
+  "TID",     # tidy imports
+  "PL",      # pylint
+  "RUF",     # ruff-specific
+]
+
+[lint.per-file-ignores]
+# Tests assert freely, use literal numbers, and hold multilingual text with Cyrillic letters and
+# typographic dashes.
+"**/tests/**" = ["S101", "PLR2004", "RUF001"]
+# Command-line scripts report progress on standard output.
+"**/scripts/**" = ["T201"]
+
+[lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[lint.flake8-tidy-imports.banned-api]
+"onnxruntime".msg = "Use exhibition_assistant.embedding, which switches off ONNX Runtime's telemetry before loading it."
+
+[format]
+docstring-code-format = true

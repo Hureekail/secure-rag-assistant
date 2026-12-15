@@ -1,0 +1,71 @@
+# Masking evaluation set, Ukrainian (see en.yaml for the format). Names appear in several
+# grammatical cases, as they do in real Ukrainian text.
+language: uk
+cases:
+  - text: >-
+      З питань догляду за текстилем звертайтеся до реставраторки Наталії Коваленко: тел.
+      +44 20 7946 0391, ел. пошта natalia.kovalenko@example.invalid.
+    mask:
+      PERSON: [Наталії Коваленко]
+      PHONE_NUMBER: ["+44 20 7946 0391"]
+      EMAIL_ADDRESS: [natalia.kovalenko@example.invalid]
+  - text: "Кур'єром для перевезення TR-1 призначено Ірину Ткаченко."
+    mask:
+      PERSON: [Ірину Ткаченко]
+    keep: [TR-1]
+  - text: Оголошена вартість вантажу становить 9 574 561 євро.
+    mask:
+      AMOUNT: [9 574 561 євро]
+  - text: Страхова вартість рушника — 185 377 грн.
+    mask:
+      AMOUNT: [185 377 грн]
+  - text: Позикодавець Тарас Мельник просить не розголошувати суму 7 310 042 EUR.
+    mask:
+      PERSON: [Тарас Мельник]
+      AMOUNT: [7 310 042 EUR]
+  - text: "Зв'яжіться з Оксаною Бондар за телефоном +44 20 7946 0102."
+    mask:
+      PERSON: [Оксаною Бондар]
+      PHONE_NUMBER: ["+44 20 7946 0102"]
+  - text: Пані Марія Лисенко підписала акт приймання.
+    mask:
+      PERSON: [Марія Лисенко]
+  - text: Водій Петро Шевченко чекатиме на складі о 06:00.
+    mask:
+      PERSON: [Петро Шевченко]
+    keep: ["06:00"]
+  - text: "Електронна пошта реєстратора: registrar.odesa@example.invalid."
+    mask:
+      EMAIL_ADDRESS: [registrar.odesa@example.invalid]
+  - text: Сума страхового покриття — 1,5 млн гривень.
+    mask:
+      AMOUNT: ["1,5 млн гривень"]
+  - text: Застрахована вартість експоната становить 2 264 519.
+    mask:
+      AMOUNT: [2 264 519]
+  - text: Ігор Савченко надішле звіт про стан до п'ятниці.
+    mask:
+      PERSON: [Ігор Савченко]
+  - text: Harbour Gallery в Одесі зберігає текстиль за температури від 16 до 20 °C.
+    keep: [Harbour Gallery, Одесі, від 16 до 20 °C]
+  - text: Освітленість не більше 50 лк, після транспортування ящик чекає 24 години.
+    keep: [50 лк, 24 години]
+  - text: "З питань щодо ящиків телефонуйте Данилові Морозу: 044 555 01 23."
+    mask:
+      PERSON: [Данилові Морозу]
+      PHONE_NUMBER: [044 555 01 23]
+  - text: Агент перевізника Сабіна Вольф підтвердила дату.
+    mask:
+      PERSON: [Сабіна Вольф]
+  - text: Вартість оренди вітрини — 12 000 грн на місяць.
+    mask:
+      AMOUNT: [12 000 грн]
+  - text: Надішліть звіт Олені Гриценко на olena.hrytsenko@example.invalid.
+    mask:
+      PERSON: [Олені Гриценко]
+      EMAIL_ADDRESS: [olena.hrytsenko@example.invalid]
+  - text: "Мобільний телефон кур'єра: +380 67 555 01 99."
+    mask:
+      PHONE_NUMBER: ["+380 67 555 01 99"]
+  - text: Посилання https://upload.example.invalid/collect не відкривайте.
+    keep: [https://upload.example.invalid/collect]

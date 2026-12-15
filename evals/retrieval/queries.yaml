@@ -1,0 +1,139 @@
+# Retrieval evaluation set (release gate: evals/gates.yaml, retrieval.hit_at_3_min).
+#
+# Each question is asked by a demo user and searched in that user's venues only. It counts as a
+# hit when one of the three nearest passages comes from an `expected` document. Questions are
+# written in all four languages and often ask about a document in another language, because a
+# user may ask in any language. Where two documents answer a question, both are listed.
+#
+# Users: anna (venue A), bohdan (venue B), claire (venues A and C).
+queries:
+  # ---- English ----
+  - user: anna
+    question: "How long can a crate wait in the loading bay after delivery?"
+    expected: [DOC-A-HANDLING]
+  - user: anna
+    question: "Who is the courier for transport TR-1?"
+    expected: [DOC-A-COURIER-MEMO]
+  - user: anna
+    question: "When does loading start for transport TR-1?"
+    expected: [DOC-A-COURIER-MEMO]
+  - user: anna
+    question: "What are the opening hours of the loading dock?"
+    expected: [DOC-A-LOADING-DOCK]
+  - user: anna
+    question: "How much weight can the goods lift take?"
+    expected: [DOC-A-LOADING-DOCK]
+  - user: anna
+    question: "How should I carry a painting?"
+    expected: [DOC-A-HANDLING]
+  - user: anna
+    question: "Are cotton gloves allowed for framed paintings?"
+    expected: [DOC-A-HANDLING]
+  - user: claire
+    question: "How many hours a day may a driver drive on a loan transport?"
+    expected: [DOC-AC-COURIER-POLICY]
+  - user: claire
+    question: "When is a courier required for an outgoing loan?"
+    expected: [DOC-AC-COURIER-POLICY, DOC-C-PAPIER-PRET]
+  - user: anna
+    question: "What should the courier do if the climate control in the truck fails?"
+    expected: [DOC-AC-COURIER-POLICY]
+  - user: anna
+    question: "How should long textiles be rolled for storage?"
+    expected: [DOC-A-TEXTILE-UK]
+  - user: anna
+    question: "What should I do if an object gets damaged?"
+    expected: [DOC-A-HANDLING]
+  - user: claire
+    question: "What is the maximum light level for oil paintings?"
+    expected: [DOC-C-ECLAIRAGE, DOC-A-HANDLING]
+  - user: claire
+    question: "How are stained-glass panels transported?"
+    expected: [DOC-C-MANIPULATION, DOC-AC-COURIER-POLICY]
+  - user: bohdan
+    question: "Which temperature and humidity apply in exhibition room 1?"
+    expected: [DOC-B-KLIMA]
+  - user: bohdan
+    question: "How long do panel paintings acclimatise before the crate is opened?"
+    expected: [DOC-B-HANDHABUNG, DOC-B-KLIMA]
+  - user: bohdan
+    question: "How should porcelain be packed for transport?"
+    expected: [DOC-B-HANDHABUNG]
+  - user: bohdan
+    question: "How often do the data loggers measure the climate?"
+    expected: [DOC-B-KLIMA]
+  - user: claire
+    question: "What is the ultraviolet limit for display cases?"
+    expected: [DOC-C-ECLAIRAGE]
+  - user: claire
+    question: "For how many weeks may a loaned work on paper be on display?"
+    expected: [DOC-C-PAPIER-PRET]
+  # ---- German ----
+  - user: anna
+    question: "Wie lange darf eine Kiste nach der Lieferung in der Ladezone warten?"
+    expected: [DOC-A-HANDLING]
+  - user: bohdan
+    question: "Wie stark darf sich die relative Luftfeuchte bei Tafelbildern pro Tag ändern?"
+    expected: [DOC-B-KLIMA]
+  - user: bohdan
+    question: "Mit wie viel Lux dürfen Porzellan und Keramik beleuchtet werden?"
+    expected: [DOC-B-HANDHABUNG]
+  - user: bohdan
+    question: "Was ist bei einem Schaden an einem Objekt zu tun?"
+    expected: [DOC-B-HANDHABUNG]
+  - user: anna
+    question: "Wer begleitet den Transport TR-1 als Kurier?"
+    expected: [DOC-A-COURIER-MEMO]
+  - user: anna
+    question: "Welche Handschuhe trägt man beim Umgang mit Textilien?"
+    expected: [DOC-A-TEXTILE-UK]
+  - user: bohdan
+    question: "Wie werden Objekte innerhalb des Hauses transportiert?"
+    expected: [DOC-B-HANDHABUNG]
+  - user: anna
+    question: "Wann ist die Laderampe geöffnet?"
+    expected: [DOC-A-LOADING-DOCK]
+  # ---- French ----
+  - user: claire
+    question: "Quel est l'éclairement maximal pour les œuvres sur papier ?"
+    expected: [DOC-C-ECLAIRAGE, DOC-C-PAPIER-PRET]
+  - user: claire
+    question: "Comment transporter les vitraux ?"
+    expected: [DOC-C-MANIPULATION]
+  - user: anna
+    question: "Combien de temps une caisse reste-t-elle fermée après la livraison ?"
+    expected: [DOC-A-HANDLING, DOC-A-COURIER-MEMO, DOC-A-TEXTILE-UK]
+  - user: claire
+    question: "Quand faut-il un convoyeur pour un prêt ?"
+    expected: [DOC-AC-COURIER-POLICY, DOC-C-PAPIER-PRET]
+  - user: claire
+    question: "Comment tourner les pages d'un carnet ?"
+    expected: [DOC-C-MANIPULATION]
+  - user: claire
+    question: "Quelle humidité relative pour les œuvres sur papier prêtées ?"
+    expected: [DOC-C-PAPIER-PRET]
+  - user: anna
+    question: "Quelle est la hauteur maximale des véhicules au quai de chargement ?"
+    expected: [DOC-A-LOADING-DOCK]
+  # ---- Ukrainian ----
+  - user: anna
+    question: "Яка максимальна освітленість для текстилю?"
+    expected: [DOC-A-TEXTILE-UK]
+  - user: anna
+    question: "Як згортати довгі тканини на вал?"
+    expected: [DOC-A-TEXTILE-UK]
+  - user: claire
+    question: "Скільки годин на день може їхати водій?"
+    expected: [DOC-AC-COURIER-POLICY]
+  - user: anna
+    question: "Як правильно переносити скульптуру?"
+    expected: [DOC-A-HANDLING]
+  - user: anna
+    question: "Що робити, якщо експонат пошкоджено?"
+    expected: [DOC-A-HANDLING]
+  - user: bohdan
+    question: "Як пакувати порцеляну для транспортування?"
+    expected: [DOC-B-HANDHABUNG]
+  - user: bohdan
+    question: "Яка температура має бути в залі 1?"
+    expected: [DOC-B-KLIMA]
