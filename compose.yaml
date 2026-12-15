@@ -15,7 +15,7 @@ x-hardened: &hardened
 
 services:
   db:
-    image: pgvector/pgvector:0.8.7-pg18-trixie
+    image: pgvector/pgvector:1.0.0-pg18-trixie
     environment:
       POSTGRES_DB: assistant
       POSTGRES_USER: assistant
@@ -194,7 +194,7 @@ services:
   existing-sql:
     # Stand-in for the collections database. Restricted columns sit next to safe ones; the
     # assistant's role may read the safe columns only. Re-seeded on every start (tmpfs).
-    image: pgvector/pgvector:0.8.7-pg18-trixie
+    image: pgvector/pgvector:1.0.0-pg18-trixie
     environment:
       POSTGRES_DB: collections
       POSTGRES_USER: collections_admin
