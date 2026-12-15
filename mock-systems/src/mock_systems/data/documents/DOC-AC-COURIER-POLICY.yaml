@@ -1,0 +1,38 @@
+# Shared by venues A and C: users of venue B must never see it.
+id: DOC-AC-COURIER-POLICY
+title: Courier policy for outgoing loans
+doc_type: courier_policy
+venues: [A, C]
+language: en
+layout: guide
+versions:
+  - version: 1
+    status: approved
+    uploaded_at: "2026-06-01T08:00:00Z"
+    approved_at: "2026-06-02T12:00:00Z"
+sections:
+  - heading: When a courier is required
+    blocks:
+      - paragraph: >-
+          A courier accompanies every outgoing loan of a panel painting or a stained-glass
+          panel, every loan that travels by air, and every loan for which the lender asks for
+          one.
+  - heading: Duties of the courier
+    blocks:
+      - bullets:
+          - Be present at packing, loading, unloading and unpacking.
+          - Never leave the vehicle unattended while crates are on board.
+          - >-
+            Before departure, check that the climate setpoint of the vehicle is inside the
+            temperature and humidity range of every object on board.
+          - Sign the condition report at the destination.
+  - heading: Driving and rest
+    blocks:
+      - paragraph: >-
+          A driver may drive for no more than 9 hours a day. Journeys longer than 9 hours need
+          two drivers. Overnight stops are allowed only at secure depots agreed in advance.
+  - heading: If something goes wrong
+    blocks:
+      - paragraph: >-
+          If the vehicle breaks down or the climate control fails, the courier keeps the crates
+          closed, informs the lending venue immediately and records the times and temperatures.

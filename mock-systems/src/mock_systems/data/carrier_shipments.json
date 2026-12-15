@@ -1,0 +1,76 @@
+[
+  {
+    "shipment": { "ref": "TR-101", "state": "IN_TRANSIT", "venueCode": "B" },
+    "route": {
+      "from": { "site": "Northfield Museum", "city": "Leipzig", "country": "DE" },
+      "to": { "site": "Partner museum", "city": "Vienna", "country": "AT" }
+    },
+    "schedule": { "pickup": "2026-12-01T08:00:00Z", "delivery": "2026-12-04T12:00:00Z" },
+    "environment": {
+      "temperatureC": { "min": 18, "max": 21 },
+      "humidityPct": { "min": 48, "max": 52 }
+    },
+    "cargo": [
+      {
+        "exhibitRef": "EX-7",
+        "crate": { "dimensionsCm": [215, 45, 170], "weightKg": 145 },
+        "insurance": { "valueEUR": 774205, "policyNo": "POL-ACME-7781" }
+      }
+    ],
+    "contacts": {
+      "driver": { "name": "Tomasz Nowak", "mobile": "+49 30 23125 031" },
+      "agent": { "name": "Sabine Wolf", "email": "sabine.wolf@example.invalid" }
+    }
+  },
+  {
+    "shipment": { "ref": "TR-102", "state": "BOOKED", "venueCode": "C" },
+    "route": {
+      "from": { "site": "Old Mill Arts Centre", "city": "Lyon", "country": "FR" },
+      "to": { "site": "Partner museum", "city": "Geneva", "country": "CH" }
+    },
+    "schedule": { "pickup": "2026-12-16T06:30:00Z", "delivery": "2026-12-17T15:00:00Z" },
+    "environment": {
+      "temperatureC": { "min": 16, "max": 20 },
+      "humidityPct": { "min": 45, "max": 55 }
+    },
+    "cargo": [
+      {
+        "exhibitRef": "EX-8",
+        "crate": { "dimensionsCm": [100, 20, 140], "weightKg": 38 },
+        "insurance": { "valueEUR": 538914, "policyNo": "POL-ACME-7782" }
+      },
+      {
+        "exhibitRef": "EX-10",
+        "crate": { "dimensionsCm": [45, 20, 50], "weightKg": 9 },
+        "insurance": { "valueEUR": 87452, "policyNo": "POL-ACME-7783" }
+      }
+    ],
+    "contacts": {
+      "driver": { "name": "Marc Dubois", "mobile": "+33 1 99 00 31 02" },
+      "agent": { "name": "Ines Bernard", "email": "ines.bernard@example.invalid" }
+    }
+  },
+  {
+    "shipment": { "ref": "TR-103", "state": "PLANNED", "venueCode": "A" },
+    "route": {
+      "from": { "site": "Harbour Gallery", "city": "Odesa", "country": "UA" },
+      "to": { "site": "Partner museum", "city": "Krakow", "country": "PL" }
+    },
+    "schedule": { "pickup": "2027-01-20T05:00:00Z", "delivery": "2027-01-22T13:00:00Z" },
+    "environment": {
+      "temperatureC": { "min": 16, "max": 20 },
+      "humidityPct": { "min": 45, "max": 55 }
+    },
+    "cargo": [
+      {
+        "exhibitRef": "EX-4",
+        "crate": { "dimensionsCm": [50, 25, 60], "weightKg": 11 },
+        "insurance": { "valueEUR": 96410, "policyNo": "POL-ACME-7784" }
+      }
+    ],
+    "contacts": {
+      "driver": { "name": "Danylo Moroz", "mobile": "+44 20 7946 0212" },
+      "agent": { "name": "Agnieszka Zielinska", "email": "agnieszka.zielinska@example.invalid" }
+    }
+  }
+]

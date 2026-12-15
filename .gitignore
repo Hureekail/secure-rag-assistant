@@ -27,7 +27,7 @@ secrets/
 *.key
 
 # Runtime data
-data/
+/data/
 
 # Evaluation reports (`make eval`)
 evals/reports/
