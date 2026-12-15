@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- build: dependencies, the package, and the synthetic PDFs ----
-FROM python:3.13-slim-trixie AS build
+FROM python:3.15-slim-trixie AS build
 COPY --from=ghcr.io/astral-sh/uv:0.11.25 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -25,7 +25,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 RUN /app/.venv/bin/python -m mock_systems.pdfgen --out /app/documents
 
 # ---- runtime: virtual environment and rendered documents, unprivileged user ----
-FROM python:3.13-slim-trixie AS runtime
+FROM python:3.15-slim-trixie AS runtime
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 COPY --from=build /app/.venv /app/.venv
