@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx2
 import pytest
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import SecretStr
 
 from exhibition_assistant.llm.calls import recording_model_calls
@@ -23,6 +24,7 @@ from exhibition_assistant.llm.openai_compatible import (
     MAX_RETRY_AFTER_SECONDS,
     OpenAICompatibleModel,
 )
+from exhibition_assistant.observability import telemetry
 
 pytestmark = pytest.mark.anyio
 
@@ -577,3 +579,49 @@ async def test_calls_outside_a_recording_are_only_logged() -> None:
         pass
     await model(provider).complete("answer", [Message("user", "x")])
     assert calls == []
+
+
+# Masked text in traces (ADR-0026)
+
+
+async def test_with_text_on_a_call_span_holds_the_request_and_the_reply() -> None:
+    reply = completion_body(
+        "<thought>reasoning</thought>None needed.",
+        tool_calls=[
+            {"id": "c1", "function": {"name": "get_exhibit", "arguments": '{"id":"EX-1"}'}}
+        ],
+    )
+    provider = Provider(ok(reply))
+    spans = InMemorySpanExporter()
+    telemetry.install(spans, None, environment="test", batch=False, text=True)
+    try:
+        messages = [Message("system", "Pick a tool."), Message("user", "Climate for EX-1?")]
+        await model(provider).complete("tool_choice", messages, tools=[TOOL])
+    finally:
+        telemetry.uninstall()
+
+    (span,) = spans.get_finished_spans()
+    attributes = dict(span.attributes or {})
+    assert json.loads(str(attributes[telemetry.INPUT])) == {
+        "messages": provider.bodies()[0]["messages"],
+        "tools": ["get_exhibit"],
+    }
+    assert json.loads(str(attributes[telemetry.OUTPUT])) == {
+        "text": "None needed.",
+        "tool_calls": [{"name": "get_exhibit", "arguments": '{"id":"EX-1"}'}],
+    }
+    assert KEY not in span.to_json()
+
+
+async def test_with_text_off_a_call_span_holds_no_text() -> None:
+    provider = Provider(ok())
+    spans = InMemorySpanExporter()
+    telemetry.install(spans, None, environment="test", batch=False)
+    try:
+        await model(provider).complete("answer", [Message("user", "Climate for EX-1?")])
+    finally:
+        telemetry.uninstall()
+
+    (span,) = spans.get_finished_spans()
+    assert "EX-1" not in span.to_json()
+    assert "12 hours" not in span.to_json()

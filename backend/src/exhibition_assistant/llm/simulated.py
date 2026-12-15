@@ -85,7 +85,9 @@ class SimulatedModel:
                 duration_ms=0.0,
                 input_tokens=completion.input_tokens,
                 output_tokens=completion.output_tokens,
-            )
+            ),
+            request={"messages": [{"role": m.role, "content": m.content} for m in messages]},
+            reply={"text": text, "tool_calls": [c.name for c in calls]},
         )
         return completion
 

@@ -1,7 +1,8 @@
 # 0025. An optional OpenTelemetry export of logs and traces
 
 - Status: Accepted (amends [ADR-0020](0020-own-metrics-and-admin-page.md): a remote system may now
-  receive logs and traces, if whoever runs the stack connects one)
+  receive logs and traces, if whoever runs the stack connects one), amended by
+  [ADR-0026](0026-masked-text-in-traces.md): traces may carry masked text when turned on
 - Date: 2026-12-15
 
 ## Context

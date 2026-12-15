@@ -1,6 +1,7 @@
 # 0016. The Gemini API free tier: Gemini Flash-Lite picks tools, Gemini Flash answers with Flash-Lite as fallback; a simulated model for tests
 
-- Status: Accepted (deviates from the original design; supersedes [ADR-0008](0008-llm-provider.md))
+- Status: Accepted (deviates from the original design; supersedes [ADR-0008](0008-llm-provider.md)),
+  amended by [ADR-0028](0028-flash-lite-answers.md): Flash-Lite writes the answers, no fallback
 - Date: 2026-12-12; models changed three times on 2026-12-13: after the first test with a real
   key, when the Gemma answer model failed under load, and when Gemini Flash ran out of free
   requests for the day

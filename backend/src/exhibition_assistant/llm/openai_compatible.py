@@ -40,6 +40,7 @@ from exhibition_assistant.llm.model import (
     ToolCall,
     check_tools_allowed,
 )
+from exhibition_assistant.observability import telemetry
 
 logger = structlog.get_logger(__name__)
 
@@ -231,14 +232,14 @@ class OpenAICompatibleModel:
                     if _worth_retrying(failure) and attempt <= retries:
                         await self._sleep(_delay(attempt, failure.retry_after))
                         continue
-                    _note(purpose, model, failure, attempt, started, fallback=fallback)
+                    _note(purpose, model, failure, attempt, started, fallback=fallback, body=body)
                     raise
-                _note(purpose, model, completion, attempt, started, fallback=fallback)
+                _note(purpose, model, completion, attempt, started, fallback=fallback, body=body)
                 return completion
         except asyncio.CancelledError:
             # The question ran out of time: log how far the call got, then let it end.
             cancelled = _CallFailedError("cancelled", last_status)
-            _note(purpose, model, cancelled, attempt, started, fallback=fallback)
+            _note(purpose, model, cancelled, attempt, started, fallback=fallback, body=body)
             raise
 
     def _body(
@@ -286,8 +287,9 @@ def _note(  # noqa: PLR0913 - one call's result and where it came from
     started: float,
     *,
     fallback: bool = False,
+    body: Mapping[str, Any] | None = None,
 ) -> None:
-    """Log one call and note it for the admin metrics."""
+    """Log one call and note it for the admin metrics; ``body`` is the request that was sent."""
     duration_ms = 0.0 if result == "skipped" else round((time.perf_counter() - started) * 1000, 1)
     fields: dict[str, Any] = {
         "provider": PROVIDER,
@@ -316,7 +318,30 @@ def _note(  # noqa: PLR0913 - one call's result and where it came from
     else:
         logger.info("model_call", outcome=result, **fields)
         call = replace(call, outcome=result)
-    note_model_call(call)
+    if not telemetry.text_enabled():
+        note_model_call(call)
+        return
+    note_model_call(
+        call,
+        request=_request_text(body) if body is not None else None,
+        reply=_reply_text(result) if isinstance(result, Completion) else None,
+    )
+
+
+def _request_text(body: Mapping[str, Any]) -> dict[str, Any]:
+    """The messages sent and the names of the tools offered, for a span (ADR-0026)."""
+    tools = [tool["function"]["name"] for tool in body.get("tools", ())]
+    return {"messages": body["messages"], **({"tools": tools} if tools else {})}
+
+
+def _reply_text(completion: Completion) -> dict[str, Any]:
+    """The reply as the workflow got it: no reasoning block, placeholders not filled in."""
+    reply: dict[str, Any] = {"text": completion.text}
+    if completion.tool_calls:
+        reply["tool_calls"] = [
+            {"name": call.name, "arguments": call.arguments} for call in completion.tool_calls
+        ]
+    return reply
 
 
 def _outcome(value: str) -> CallOutcome:

@@ -2,14 +2,15 @@
 
 The workflow opens a recording for each question; whatever model adapter it uses notes each call
 into it, including calls that failed or were skipped, so a question that ends in an error still
-shows what it cost. A call is noted with counts and durations only, never with text.
+shows what it cost. A call is noted with counts and durations only, never with text; its span
+may carry the masked request and reply when telemetry text is on (ADR-0026).
 """
 
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from exhibition_assistant.llm.model import Purpose
 from exhibition_assistant.observability import telemetry
@@ -47,8 +48,12 @@ def recording_model_calls() -> Iterator[list[ModelCall]]:
         _recording.reset(token)
 
 
-def note_model_call(call: ModelCall) -> None:
-    """Add a call to the current recording, and a span for it when telemetry is exported."""
+def note_model_call(call: ModelCall, *, request: Any = None, reply: Any = None) -> None:
+    """Add a call to the current recording, and a span for it when telemetry is exported.
+
+    ``request`` and ``reply`` are what went to and came from the provider, masked; they reach
+    the span only when telemetry text is on.
+    """
     telemetry.finished_span(
         f"chat {call.model}",
         call.duration_ms,
@@ -62,6 +67,7 @@ def note_model_call(call: ModelCall) -> None:
             "attempts": call.attempts,
             "status": call.status,
             "fallback": call.fallback,
+            **telemetry.text(given=request, returned=reply),
         },
     )
     calls = _recording.get()

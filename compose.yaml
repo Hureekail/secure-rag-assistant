@@ -77,13 +77,14 @@ services:
       # and secrets/llm_api_key holds the provider's key.
       APP_LLM_PROVIDER: ${LLM_PROVIDER:-simulated}
       APP_LLM_TOOL_MODEL: ${LLM_TOOL_MODEL:-gemini-3.5-flash-lite}
-      APP_LLM_ANSWER_MODEL: ${LLM_ANSWER_MODEL:-gemini-3.5-flash}
-      # Set but empty in .env turns the fallback off.
-      APP_LLM_ANSWER_FALLBACK_MODEL: ${LLM_ANSWER_FALLBACK_MODEL-gemini-3.5-flash-lite}
+      APP_LLM_ANSWER_MODEL: ${LLM_ANSWER_MODEL:-gemini-3.5-flash-lite}
+      # Empty or unset: no fallback model.
+      APP_LLM_ANSWER_FALLBACK_MODEL: ${LLM_ANSWER_FALLBACK_MODEL:-}
       # Optional export of logs and traces to your own OpenTelemetry system (ADR-0025): off
       # unless .env sets it; secrets/telemetry_headers holds that system's API key, if any.
       APP_TELEMETRY_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       APP_TELEMETRY_LOGS: ${TELEMETRY_LOGS:-true}
+      APP_TELEMETRY_TEXT: ${TELEMETRY_TEXT:-false}
     secrets:
       - app_database_password
       - app_session_key

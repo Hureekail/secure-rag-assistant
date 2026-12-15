@@ -20,13 +20,16 @@ the original [design](../design.md); 0006 onwards were made while building v1.
 | [0013](0013-e5-small-int8-and-index-versions.md) | multilingual-e5-small in int8, and versioned search indexes | Accepted |
 | [0014](0014-newest-approved-and-fail-closed.md) | Index only the newest approved version, and fail closed | Accepted |
 | [0015](0015-tool-layer.md) | The tool layer: a registry, the code check, and read-only lookups by ID | Accepted |
-| [0016](0016-gemini-free-tier-models.md) | The Gemini API free tier: Gemini Flash-Lite picks tools, Gemini Flash answers with Flash-Lite as fallback; a simulated model for tests | Accepted |
+| [0016](0016-gemini-free-tier-models.md) | The Gemini API free tier: Gemini Flash-Lite picks tools, Gemini Flash answers with Flash-Lite as fallback; a simulated model for tests | Accepted, amended by 0028 |
 | [0017](0017-direct-outbound-until-egress-proxy.md) | Direct outbound access for the API until the egress proxy (M7) | Accepted, interim |
 | [0018](0018-minimal-chat-page.md) | A minimal chat page for v1: English labels, no thumbs-down, no browser tests | Accepted, amended by 0022, 0023 and 0024 |
 | [0019](0019-document-values-back-to-readers.md) | Values masked out of PDFs come back to their readers | Accepted |
-| [0020](0020-own-metrics-and-admin-page.md) | Own metrics tables and an admin page; Gemini Flash rests after its quota runs out | Accepted, amended by 0023, 0024 and 0025 |
+| [0020](0020-own-metrics-and-admin-page.md) | Own metrics tables and an admin page; Gemini Flash rests after its quota runs out | Accepted, amended by 0023, 0024, 0025 and 0028 |
 | [0021](0021-sentence-citations-and-source-excerpts.md) | Sentence citations: the server shows the exact source sentences under each part of an answer and checks numbers, placeholders and quotes against them | Accepted |
 | [0022](0022-question-language-guess.md) | A guess of the question's language from its common words: masking drops names that the question's own grammar sees as common words, and "I don't know" follows the question | Accepted |
 | [0023](0023-chat-history-venue-choice-and-own-stats.md) | A chat list beside the chat, admins who chat over chosen venues, and each user's own numbers from their chats | Accepted, amended by 0024 |
 | [0024](0024-cleaner-page-and-answer-ratings.md) | A cleaner page: a sidebar that closes to a rail, venues chosen under the question box, icon buttons, a light and dark theme, and thumbs up or down on answers | Accepted |
-| [0025](0025-optional-opentelemetry-export.md) | An optional OpenTelemetry export of logs and traces to a system of the operator's choice, without any user text | Accepted |
+| [0025](0025-optional-opentelemetry-export.md) | An optional OpenTelemetry export of logs and traces to a system of the operator's choice, without any user text | Accepted, amended by 0026 |
+| [0026](0026-masked-text-in-traces.md) | Masked text in traces, when the operator turns it on: what the model provider gets, nothing more | Accepted |
+| [0027](0027-langfuse-evaluation-runner.md) | An evaluation runner with Langfuse experiments: whole answers from the real model, scored by code, started by hand | Accepted |
+| [0028](0028-flash-lite-answers.md) | Gemini Flash-Lite writes the answers; no fallback by default | Accepted |

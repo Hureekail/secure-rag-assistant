@@ -238,13 +238,13 @@ only). The small model chooses only among the REST lookup tools, or none.
 ### 10.3 Models
 
 No paid keys and no enterprise contract in a portfolio build: real runs use the free tier of
-Google's Gemini API. Gemini Flash-Lite picks tools, and Gemini Flash writes answers. Its free
-tier allows about 20 a day, so when Flash fails, Flash-Lite writes the answer instead. One
+Google's Gemini API. Gemini Flash-Lite picks tools and writes answers: Gemini Flash was too slow
+for the time budget and allows about 20 free requests a day (ADR-0028). One
 question gets 25 seconds, below the web server's timeout. A deterministic simulated model runs
 tests, CI and keyless demos. The data is synthetic only, and questions are masked before they
 leave.
 [ADR-0016](adr/0016-gemini-free-tier-models.md), superseding
-[ADR-0008](adr/0008-llm-provider.md)
+[ADR-0008](adr/0008-llm-provider.md); [ADR-0028](adr/0028-flash-lite-answers.md)
 
 ### 10.4 Local embeddings
 

@@ -384,7 +384,7 @@ focus, and a table of the same numbers.
 | Quality | Ruff (including security rules), mypy strict, pytest (with a throwaway Postgres container for database tests), gitleaks, Dependabot |
 | Stand-ins | Keycloak 26 (development mode), FastAPI with PyJWT, ReportLab for the PDFs, pdfplumber in tests |
 | Ingestion and search | pdfplumber and pypdfium2; Presidio 2.2 with the small spaCy models (en, uk, de, fr); multilingual-e5-small (int8) on ONNX Runtime with Hugging Face tokenizers; pgvector HNSW |
-| Models | The Gemini API free tier through its OpenAI-compatible endpoint: `gemini-3.5-flash-lite` picks tools, `gemini-3.5-flash` writes answers, and `gemini-3.5-flash-lite` writes them when Flash fails; a simulated model by default |
+| Models | The Gemini API free tier through its OpenAI-compatible endpoint: `gemini-3.5-flash-lite` picks tools and writes answers ([ADR-0028](adr/0028-flash-lite-answers.md)); a simulated model by default |
 | Metrics | Own Postgres tables and an admin page in the web app; no monitoring service ([ADR-0020](adr/0020-own-metrics-and-admin-page.md)) |
 
 ## Hardening already in place

@@ -29,6 +29,9 @@ secrets/
 # Runtime data
 data/
 
+# Evaluation reports (`make eval`)
+evals/reports/
+
 # Editors and OS
 .DS_Store
 .idea/
