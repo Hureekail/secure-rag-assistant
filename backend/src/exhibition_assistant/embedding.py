@@ -17,12 +17,19 @@ so a swapped or damaged file stops the process instead of silently changing the 
 ONNX Runtime reports usage to Microsoft unless ORT_DISABLE_TELEMETRY is set before the library
 loads, on Linux and macOS alike. This module sets it, and it is the only place that imports
 ONNX Runtime (a lint rule bans the import elsewhere). The images set it as well.
+
+ONNX Runtime also writes its own warnings straight to stderr, as plain text, when it starts:
+on some cloud VMs it warns that it cannot read a PCI bus ID. Every log line must be JSON, and
+its log level can only be lowered once it has started, so stderr is closed while it starts and
+its level is set to errors right after.
 """
 
+import contextlib
 import hashlib
 import json
 import os
-from collections.abc import Sequence
+import sys
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Protocol
 
@@ -30,10 +37,26 @@ import numpy as np
 from numpy.typing import NDArray
 from tokenizers import Tokenizer
 
-os.environ["ORT_DISABLE_TELEMETRY"] = "1"
-import onnxruntime  # noqa: TID251 - must load after the switch above
 
-onnxruntime.disable_telemetry_events()
+@contextlib.contextmanager
+def _native_stderr_closed() -> Iterator[None]:
+    sys.stderr.flush()
+    saved = os.dup(2)
+    try:
+        with open(os.devnull, "wb") as devnull:
+            os.dup2(devnull.fileno(), 2)
+        yield
+    finally:
+        os.dup2(saved, 2)
+        os.close(saved)
+
+
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
+with _native_stderr_closed():
+    import onnxruntime  # noqa: TID251 - must load after the switch above
+
+    onnxruntime.disable_telemetry_events()
+    onnxruntime.set_default_logger_severity(3)
 
 MAX_TOKENS = 512
 QUERY_PREFIX = "query: "

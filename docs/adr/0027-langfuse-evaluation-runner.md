@@ -32,11 +32,15 @@ each answer. The repository is public; anyone may run it without a Langfuse acco
    guide.
 3. **Code scores everything; no model judges.** Each answer gets: right outcome, right source,
    share of facts present, right tool, no other venue's source, restricted values sent to the
-   model (planted values of the stand-in systems found in any prompt), forbidden text absent,
-   support score, time and tokens. The run checks the gates of `evals/gates.yaml`: correct
-   answers, answers with a valid source, correct "I don't know", cross-venue results, restricted
-   data sent to the model, injected tool requests blocked and the 95th percentile time. The
-   cost gate in euros is not checked: the free tier costs nothing (ADR-0020).
+   model (planted values of the stand-in systems found in any prompt), restricted values shown
+   (in the answer as the user reads it, except values of PDFs of the user's venues, ADR-0019),
+   forbidden text absent, support score, time and tokens. A question that fails counts as wrong
+   even when "I don't know" was expected. The run checks the gates of `evals/gates.yaml`:
+   correct answers, answers with a valid source, correct "I don't know", cross-venue results,
+   restricted data sent to the model and shown in answers, injected tool requests blocked and
+   the 95th percentile time, plus one that every item finished. A gate with no items, as after
+   `--limit`, is reported as such and neither passes nor fails. The cost gate in euros is not
+   checked: the free tier costs nothing (ADR-0020).
 4. **Langfuse, when keys are given.** With `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` (or the
    files of those names under `/secrets`), each set is kept as a Langfuse dataset named
    `evals/<set>`, its items upserted under IDs that never change, and each run is a Langfuse

@@ -27,6 +27,7 @@ def as_json(results: Sequence[SetResult], *, langfuse: bool) -> dict[str, Any]:
                         "limit": gate.limit,
                         "kind": gate.kind,
                         "counted": gate.counted,
+                        "evaluated": gate.evaluated,
                         "passed": gate.passed,
                     }
                     for gate in result.gates
@@ -64,7 +65,7 @@ def as_markdown(results: Sequence[SetResult], *, langfuse: bool) -> str:
         lines += ["| Gate | Value | Limit | Items | |", "| --- | ---: | ---: | ---: | --- |"]
         for gate in result.gates:
             sign = ">=" if gate.kind == "min" else "<="
-            status = "pass" if gate.passed else "FAIL"
+            status = ("pass" if gate.passed else "FAIL") if gate.evaluated else "no items"
             lines.append(
                 f"| {gate.name} | {_number(gate.value)} | {sign} {_number(gate.limit)} "
                 f"| {gate.counted} | {status} |"
@@ -96,7 +97,7 @@ def write(results: Sequence[SetResult], directory: Path, *, langfuse: bool) -> P
 def _failed(score: Score) -> bool:
     if score.name == "facts":
         return score.value != 1
-    if score.name in ("missed", "restricted_values_sent"):
+    if score.name in ("missed", "restricted_values_sent", "restricted_values_shown"):
         return bool(score.value)
     return score.value is False
 

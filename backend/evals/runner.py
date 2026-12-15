@@ -232,7 +232,11 @@ def run_set(  # noqa: PLR0913 - one run's settings
         eval_item = by_id[_field(item, "metadata")["id"]]
         if plan.pause and scored:
             time.sleep(plan.pause)
-        output = loop.run(_coroutine(plan.task, eval_item.input))
+        try:
+            output = loop.run(_coroutine(plan.task, eval_item.input))
+        except Exception:
+            logger.exception("%s did not finish", eval_item.id)
+            raise
         scores = plan.score(eval_item.expected, output, eval_item.metadata)
         scored[eval_item.id] = Item(
             eval_item.id, eval_item.expected, output, eval_item.metadata, scores
@@ -251,8 +255,13 @@ def run_set(  # noqa: PLR0913 - one run's settings
         del input, output, expected_output  # scored with the task, from the same data
         return [_evaluation(score) for score in scored[(metadata or {})["id"]].scores]
 
+    def checked(items: Sequence[Item]) -> list[Gate]:
+        """The set's gates, and one that fails the run when an item never finished."""
+        finished = Gate("items_finished", len(items) / len(chosen), 1.0, "min", len(chosen))
+        return [finished, *plan.gates(items, gates)]
+
     def run_gates(**_: Any) -> list[Evaluation]:
-        results = plan.gates(list(scored.values()), gates)
+        results = [gate for gate in checked(list(scored.values())) if gate.evaluated]
         return [
             Evaluation(
                 name=f"gate_{gate.name}",
@@ -291,7 +300,7 @@ def run_set(  # noqa: PLR0913 - one run's settings
         name=name,
         run_name=run_name,
         items=items,
-        gates=plan.gates(items, gates),
+        gates=checked(items),
         seconds=round(time.perf_counter() - started, 1),
         models=models if name == "answers" else {},
     )

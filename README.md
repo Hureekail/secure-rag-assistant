@@ -192,8 +192,8 @@ Decision records: [docs/adr](docs/adr/README.md).
 `make eval` runs 28 questions through the whole assistant with the real model, plus the masking,
 search and grounding sets, and checks the release gates in
 [evals/gates.yaml](evals/gates.yaml): correct answers, valid sources, correct "I don't know",
-no other venue's data, no restricted value sent to the model, injected tool requests blocked,
-and answer time. Every score comes from code; no model judges another
+no other venue's data, no restricted value sent to the model or shown in an answer, injected
+tool requests blocked, and answer time. Every score comes from code; no model judges another
 ([ADR-0027](docs/adr/0027-langfuse-evaluation-runner.md)).
 
 The questions cover all four languages, answers from documents and from lookups, data of a
@@ -241,7 +241,9 @@ workflow never starts on its own, so pull requests never spend the quota or see 
 - On GitHub, the run's summary lists the gates and the failed questions, and the full report is
   kept as an artifact.
 
-**Run on your machine.** Put the keys in `secrets/langfuse_public_key` and
+**Run on your machine.** Run `make setup` once (see [Quick start](#quick-start)): it downloads
+the embedding model, which `make models` alone does too. Put the Gemini key in
+`secrets/llm_api_key` and, for Langfuse, its keys in `secrets/langfuse_public_key` and
 `secrets/langfuse_secret_key` (or the environment variables of the same names in capitals),
 then:
 

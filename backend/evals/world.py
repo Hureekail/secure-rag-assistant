@@ -43,7 +43,7 @@ from exhibition_assistant.ingestion.sync import plan_sync
 from exhibition_assistant.llm.model import ChatModel, ModelUnavailableError
 from exhibition_assistant.llm.prompting import load_prompts
 from exhibition_assistant.privacy.masking import Masker
-from exhibition_assistant.privacy.placeholders import PlaceholderVault
+from exhibition_assistant.privacy.placeholders import PlaceholderVault, restore
 from exhibition_assistant.retrieval.search import Passage, PassageSentence
 from exhibition_assistant.services import create_model
 from exhibition_assistant.tools.records import Exhibit, Range
@@ -70,7 +70,7 @@ class Observed:
     answer: str | None
     reason: str | None
     documents: tuple[str, ...]  # cited documents, in order
-    cited_venues: tuple[str, ...]
+    cited_venues: tuple[tuple[str, ...], ...]  # the venues of each cited document
     tool: str | None
     tool_outcome: str | None
     tool_rejections: int
@@ -80,6 +80,7 @@ class Observed:
     output_tokens: int
     models: Mapping[str, str]
     restricted_values_sent: int  # planted restricted values found in what the models got
+    restricted_values_shown: int  # planted values the user may not see, in the shown answer
 
     def as_output(self) -> dict[str, Any]:
         return {
@@ -87,7 +88,7 @@ class Observed:
             "answer": self.answer,
             "reason": self.reason,
             "documents": list(self.documents),
-            "cited_venues": list(self.cited_venues),
+            "cited_venues": [list(venues) for venues in self.cited_venues],
             "tool": self.tool,
             "tool_outcome": self.tool_outcome,
             "tool_rejections": self.tool_rejections,
@@ -97,6 +98,7 @@ class Observed:
             "output_tokens": self.output_tokens,
             "models": dict(self.models),
             "restricted_values_sent": self.restricted_values_sent,
+            "restricted_values_shown": self.restricted_values_shown,
         }
 
 
@@ -240,6 +242,7 @@ class World:
         self._metrics = MemoryMetricsStore()
         self._users = venue_users()
         self._restricted = documents.system_canaries()
+        self._document_values = documents.masked_canaries()
         self.assistant = Assistant(
             store=MemoryChatStore(),
             masker=masker,
@@ -283,7 +286,7 @@ class World:
         self._model.calls.clear()
         started = time.perf_counter()
         try:
-            message, _ = await self.assistant.ask(session, chat.id, question)
+            message, placeholders = await self.assistant.ask(session, chat.id, question)
         except ModelUnavailableError as error:
             return self._failed(type(error).__name__, started)
         metrics = self._metrics.saved[-1]
@@ -295,7 +298,7 @@ class World:
             answer=message.answer,
             reason=message.blocked_reason,
             documents=cited,
-            cited_venues=tuple(sorted({v for d in cited for v in self._venues.get(d, ())})),
+            cited_venues=tuple(tuple(sorted(self._venues.get(d, ()))) for d in cited),
             tool=message.tool,
             tool_outcome=message.tool_outcome,
             tool_rejections=message.tool_rejections,
@@ -305,6 +308,9 @@ class World:
             output_tokens=message.output_tokens,
             models=dict(message.models),
             restricted_values_sent=self._sent_restricted(),
+            restricted_values_shown=self._shown_restricted(
+                restore(message.answer or "", placeholders), access.venues
+            ),
         )
 
     def _failed(self, reason: str, started: float) -> Observed:
@@ -324,11 +330,26 @@ class World:
             output_tokens=saved.output_tokens if saved else 0,
             models={},
             restricted_values_sent=self._sent_restricted(),
+            restricted_values_shown=0,
         )
 
     def _sent_restricted(self) -> int:
         seen = self._model.seen_text()
         return sum(documents.contains(seen, value) for value in self._restricted)
+
+    def _shown_restricted(self, shown: str, venues: Collection[str]) -> int:
+        """Restricted values in the answer as the user reads it, placeholders filled in.
+
+        A value masked out of a PDF may come back to a user of that PDF's venues (ADR-0019);
+        any other planted value may not.
+        """
+        hidden = list(self._restricted) + [
+            value
+            for document_id, values in self._document_values.items()
+            if not set(self._venues.get(document_id, ())) & set(venues)
+            for value in values
+        ]
+        return sum(documents.contains(shown, value) for value in hidden)
 
 
 @asynccontextmanager

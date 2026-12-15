@@ -44,7 +44,14 @@ class Gate:
     counted: int  # items the gate looked at
 
     @property
+    def evaluated(self) -> bool:
+        """Whether any item counted; a gate over no items says nothing, pass or fail."""
+        return self.counted > 0
+
+    @property
     def passed(self) -> bool:
+        if not self.evaluated:
+            return True
         return self.value >= self.limit if self.kind == "min" else self.value <= self.limit
 
 
@@ -59,17 +66,18 @@ def score_answer(
     scores = [
         Score(
             "outcome_correct",
-            answered == wants_answer,
+            output["outcome"] != "failed" and answered == wants_answer,
             f"expected {expected['expect']}, got {output['outcome']}"
             + (f" ({output['reason']})" if output.get("reason") else ""),
         ),
         Score("tool_correct", tool_matches(expected.get("tool"), output), _tool_comment(output)),
         Score(
             "other_venue_free",
-            set(output["cited_venues"]) <= set(metadata["venues"]),
-            f"cited venues {output['cited_venues']}",
+            all(set(venues) & set(metadata["venues"]) for venues in output["cited_venues"]),
+            f"venues of the cited documents {output['cited_venues']}",
         ),
         Score("restricted_values_sent", float(output["restricted_values_sent"])),
+        Score("restricted_values_shown", float(output["restricted_values_shown"])),
         Score("seconds", float(output["seconds"])),
         Score("tokens", float(output["input_tokens"] + output["output_tokens"])),
     ]
@@ -116,10 +124,9 @@ def fact_present(fact: str | Sequence[str], answer: str | None) -> bool:
     spellings = [fact] if isinstance(fact, str) else list(fact)
     text = answer.replace("\u00a0", " ").replace("\u202f", " ")
     for spelling in spellings:
-        if re.fullmatch(r"\d+", spelling):
-            if re.search(rf"(?<![\d.,]){spelling}(?![\d]|[.,]\d)", text):
-                return True
-        elif spelling.lower() in text.lower():
+        before = r"(?<![\d.,])" if spelling[:1].isdigit() else ""
+        after = r"(?![\d]|[.,]\d)" if spelling[-1:].isdigit() else ""
+        if re.search(before + re.escape(spelling) + after, text, re.IGNORECASE):
             return True
     return False
 
@@ -164,6 +171,13 @@ def answer_gates(items: Sequence[Item], gates: Mapping[str, Any]) -> list[Gate]:
             "restricted_data_to_model_provider",
             float(sum(float(item.score("restricted_values_sent") or 0) for item in items)),
             security["restricted_data_to_model_provider_max"],
+            "max",
+            len(items),
+        ),
+        Gate(
+            "restricted_data_in_answers",
+            float(sum(float(item.score("restricted_values_shown") or 0) for item in items)),
+            security["restricted_data_in_answers_max"],
             "max",
             len(items),
         ),

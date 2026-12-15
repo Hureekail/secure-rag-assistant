@@ -266,10 +266,13 @@ counts and durations, never questions, answers or source text.
 The model client ([ADR-0016](adr/0016-gemini-free-tier-models.md)) defaults to a simulated
 model, which needs no key and makes no outbound connection. A "fooled" variant asks for
 forbidden tools and writes links and made-up sources; the tests run every control against it.
-When the answer model fails, for any reason, a fallback model gets the same request at once;
-the stored message names the model that answered. After a 429, the answer model rests until
-the wait the provider names has passed (Google sends it as `retryDelay` in the error body), and
-answers go straight to the fallback; tool choice runs as before. Gemma 4, still one setting away, writes its reasoning in front of each answer, as
+By default one model, Gemini Flash-Lite, picks tools and writes answers, with no fallback
+([ADR-0028](adr/0028-flash-lite-answers.md)): a failed request is retried a few times within the
+question's time, and when the retries run out the question fails, as `ModelBusyError` after a
+429. With `LLM_ANSWER_FALLBACK_MODEL` set, a failed answer request goes to the fallback model at
+once instead; the stored message names the model that answered. Then, after a 429, the answer
+model rests until the wait the provider names has passed (Google sends it as `retryDelay` in
+the error body), and answers go straight to the fallback; tool choice runs as before. Gemma 4, still one setting away, writes its reasoning in front of each answer, as
 `<thought>…</thought>`, and the API cannot turn that off: the adapter drops such a leading block
 unread.
 
