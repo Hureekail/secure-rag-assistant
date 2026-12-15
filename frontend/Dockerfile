@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- build: static bundle (glibc image, so pnpm's pinned Node runtime also works) ----
-FROM node:24-trixie-slim AS build
+FROM node:26-trixie-slim AS build
 RUN npm install --global pnpm@10.18.3
 WORKDIR /app
 COPY package.json pnpm-lock.yaml ./
