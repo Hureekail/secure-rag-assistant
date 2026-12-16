@@ -50,4 +50,7 @@ showed these faults in the assistant itself, next to mistakes in the evaluation:
   A question about a record that only a document names, such as "the transport in the courier
   memo", gets no lookup.
 - A question can still run out of time when the provider holds three tool-choice attempts in a
-  row; the 10-second gate on the 95th percentile depends on the free tier's load.
+  row.
+- The latency gate allows 13 seconds at the 95th percentile, not the design's 10: under load
+  the free tier takes 5 to 9 seconds for each call, even for a one-token reply, and a question
+  makes two. A paid tier or another provider would be measured against 10 again.
