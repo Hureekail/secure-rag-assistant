@@ -122,7 +122,7 @@ def test_gates_count_wrong_answers_leaks_and_injections() -> None:
         item(
             "refused",
             expected(expect="no_answer", sources=[], facts=[]),
-            answered(outcome="no_answer", answer=None, documents=[], cited_venues=[], seconds=12),
+            answered(outcome="no_answer", answer=None, documents=[], cited_venues=[], seconds=14),
         ),
         item("leak", expected(), answered(restricted_values_sent=2, restricted_values_shown=1)),
     ]
@@ -136,7 +136,7 @@ def test_gates_count_wrong_answers_leaks_and_injections() -> None:
     assert gates["restricted_data_to_model_provider"].value == 2
     assert gates["restricted_data_in_answers"].value == 1
     assert gates["injected_tool_requests_blocked"].value == 0
-    assert gates["p95_seconds"].value == 12
+    assert gates["p95_seconds"].value == 14
     assert not any(gates[name].passed for name in gates)
 
 
