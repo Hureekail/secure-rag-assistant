@@ -4,7 +4,7 @@ An answer also keeps its user's rating, thumbs up or down (migration 0007, ADR-0
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import field
 from datetime import datetime
 from typing import Any, Final, Literal, Protocol
 from uuid import UUID
@@ -12,6 +12,7 @@ from uuid import UUID
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
+from pydantic.dataclasses import dataclass
 
 from exhibition_assistant.privacy.placeholders import SealedPlaceholder
 
@@ -78,6 +79,8 @@ class ChatStore(Protocol):
 
     async def release(self, chat_id: UUID) -> None: ...
 
+    async def is_busy(self, chat_id: UUID, now: datetime) -> bool: ...
+
     async def placeholders(
         self, chat_ids: Sequence[UUID]
     ) -> dict[UUID, list[SealedPlaceholder]]: ...
@@ -92,7 +95,10 @@ class ChatStore(Protocol):
         placeholders: Sequence[SealedPlaceholder],
         reviews: Sequence[ReviewFlag],
     ) -> None:
-        """Store one answered question, its new placeholders and review flags together."""
+        """Store one answered question, its new placeholders and review flags together.
+
+        Saving the same message again changes nothing.
+        """
         ...
 
     async def rate(self, chat_id: UUID, message_id: UUID, rating: Rating | None) -> RateResult:
@@ -171,6 +177,13 @@ class PostgresChatStore:
                 "UPDATE app.chats SET busy_until = NULL WHERE id = %s", (chat_id,)
             )
 
+    async def is_busy(self, chat_id: UUID, now: datetime) -> bool:
+        async with self._pool.connection() as connection:
+            cursor = await connection.execute(
+                "SELECT 1 FROM app.chats WHERE id = %s AND busy_until > %s", (chat_id, now)
+            )
+            return await cursor.fetchone() is not None
+
     async def placeholders(self, chat_ids: Sequence[UUID]) -> dict[UUID, list[SealedPlaceholder]]:
         found: dict[UUID, list[SealedPlaceholder]] = {chat_id: [] for chat_id in chat_ids}
         if not chat_ids:
@@ -210,6 +223,21 @@ class PostgresChatStore:
     ) -> None:
         async with self._pool.connection() as connection, connection.transaction():
             cursor = connection.cursor()
+            await cursor.execute(
+                f"INSERT INTO app.chat_messages ({_MESSAGE_COLUMNS})"  # noqa: S608
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " ON CONFLICT (id) DO NOTHING",
+                (
+                    message.id, message.chat_id, message.question, message.answer,
+                    message.outcome, message.blocked_reason, Jsonb(list(message.sources)),
+                    message.tool, message.tool_outcome, message.tool_requests,
+                    message.tool_rejections, message.provider, Jsonb(dict(message.models)),
+                    message.prompt_version, message.input_tokens, message.output_tokens,
+                    message.duration_ms, message.created_at,
+                ),
+            )  # fmt: skip
+            if cursor.rowcount == 0:
+                return
             if placeholders:
                 await cursor.executemany(
                     "INSERT INTO app.chat_placeholders"
@@ -220,18 +248,6 @@ class PostgresChatStore:
                         for p in placeholders
                     ],
                 )
-            await cursor.execute(
-                f"INSERT INTO app.chat_messages ({_MESSAGE_COLUMNS})"  # noqa: S608
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                (
-                    message.id, message.chat_id, message.question, message.answer,
-                    message.outcome, message.blocked_reason, Jsonb(list(message.sources)),
-                    message.tool, message.tool_outcome, message.tool_requests,
-                    message.tool_rejections, message.provider, Jsonb(dict(message.models)),
-                    message.prompt_version, message.input_tokens, message.output_tokens,
-                    message.duration_ms, message.created_at,
-                ),
-            )  # fmt: skip
             if reviews:
                 await cursor.executemany(
                     "INSERT INTO app.document_reviews"
@@ -261,7 +277,8 @@ class PostgresChatStore:
                 "SELECT 1 FROM app.chat_messages WHERE id = %s AND chat_id = %s",
                 (message_id, chat_id),
             )
-            return "not_found" if await cursor.fetchone() is None else "not_an_answer"
+            found = await cursor.fetchone() is not None
+            return "not_an_answer" if found else "not_found"
 
 
 def _chat(row: Sequence[Any]) -> Chat:

@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import os
 import re
 import secrets
 import time
@@ -16,6 +17,8 @@ import httpx2
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.memory import InMemorySaver
 
 from exhibition_assistant.auth.identity import Access, access_from_groups
 from exhibition_assistant.auth.service import Session
@@ -40,12 +43,14 @@ from exhibition_assistant.tools.records import (
     Transport,
 )
 from exhibition_assistant.tools.runner import ToolRunner
-from exhibition_assistant.workflow.assistant import Assistant, Limits, PassageSearch
+from exhibition_assistant.workflow.assistant import Assistant
 from exhibition_assistant.workflow.citations import (
     CitedFile,
     CitedFileNotFoundError,
     CitedFileUnavailableError,
 )
+from exhibition_assistant.workflow.graph.checkpoints import state_serializer
+from exhibition_assistant.workflow.graph.context import Limits, PassageSearch
 from exhibition_assistant.workflow.grounding import SupportScorer
 from exhibition_assistant.workflow.metrics import (
     NO_FILTER,
@@ -56,6 +61,7 @@ from exhibition_assistant.workflow.metrics import (
 )
 from exhibition_assistant.workflow.store import (
     Chat,
+    ChatStore,
     RateResult,
     Rating,
     ReviewFlag,
@@ -70,7 +76,7 @@ INGESTION_CLIENT_ID = "assistant-ingestion"
 INGESTION_CLIENT_SECRET = "test-only-ingestion-secret"  # noqa: S105 - a fixture value
 TOKEN_LIFETIME_SECONDS = 300
 # A fresh session master key for each test run (32 bytes, hex), so none is ever committed.
-TEST_SESSION_KEY = secrets.token_hex(32)
+TEST_SESSION_KEY = os.environ.get("TEST_SESSION_KEY") or secrets.token_hex(32)
 TEST_DOCUMENT_KEY = secrets.token_hex(32)
 
 _OIDC = "/protocol/openid-connect"
@@ -530,6 +536,10 @@ class MemoryChatStore:
     async def release(self, chat_id: UUID) -> None:
         self.busy.pop(chat_id, None)
 
+    async def is_busy(self, chat_id: UUID, now: datetime) -> bool:
+        busy = self.busy.get(chat_id)
+        return busy is not None and busy > now
+
     async def placeholders(self, chat_ids: Sequence[UUID]) -> dict[UUID, list[SealedPlaceholder]]:
         return {chat_id: list(self.sealed.get(chat_id, [])) for chat_id in chat_ids}
 
@@ -545,6 +555,8 @@ class MemoryChatStore:
         placeholders: Sequence[SealedPlaceholder],
         reviews: Sequence[ReviewFlag],
     ) -> None:
+        if any(stored.id == message.id for stored in self.stored):
+            return
         known = {sealed.tag for sealed in self.sealed.get(message.chat_id, [])}
         assert not known & {sealed.tag for sealed in placeholders}, "placeholder stored twice"
         self.sealed.setdefault(message.chat_id, []).extend(placeholders)
@@ -610,6 +622,10 @@ class FakeSearch:
             raise IndexNotReadyError(msg)
         found = [p for p in self.passages if set(p.venues) & set(venues)]
         return found[:limit] if limit is not None else found
+
+    async def still_current(self, passages: Collection[Passage], venues: Collection[str]) -> bool:
+        served = {(p.document_id, p.version) for p in self.passages if set(p.venues) & set(venues)}
+        return {(p.document_id, p.version) for p in passages} <= served
 
 
 def passage(  # noqa: PLR0913 - a passage with sensible defaults
@@ -700,17 +716,23 @@ def user_session(
     )
 
 
+def memory_checkpointer() -> InMemorySaver:
+    """Checkpoints in memory, sealed and type-checked as in production."""
+    return InMemorySaver(serde=state_serializer(bytes.fromhex(TEST_SESSION_KEY)))
+
+
 def make_assistant(  # noqa: PLR0913 - every collaborator can be replaced
     *,
     clock: Callable[[], datetime],
-    store: MemoryChatStore | None = None,
+    store: ChatStore | None = None,
     search: PassageSearch | None = None,
     tools: ToolRunner | None = None,
     model: ChatModel | None = None,
     limits: Limits | None = None,
     metrics: MetricsStore | None = None,
-    prompt_version: str = "v4",
+    prompt_version: str = "v5",
     support: SupportScorer | None = None,
+    checkpointer: BaseCheckpointSaver[Any] | None = None,
 ) -> Assistant:
     return Assistant(
         store=store or MemoryChatStore(),
@@ -723,6 +745,7 @@ def make_assistant(  # noqa: PLR0913 - every collaborator can be replaced
         vault=PlaceholderVault(bytes.fromhex(TEST_SESSION_KEY)),
         documents=document_vault(),
         metrics=metrics if metrics is not None else MemoryMetricsStore(),
+        checkpointer=checkpointer or memory_checkpointer(),
         clock=clock,
         limits=limits,
         support=support,

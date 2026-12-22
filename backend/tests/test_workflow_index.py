@@ -68,6 +68,9 @@ class RecordingSearch:
         self.found += passages
         return passages
 
+    async def still_current(self, passages: Collection[Passage], venues: Collection[str]) -> bool:
+        return await self.retriever.still_current(passages, venues)
+
 
 @pytest.fixture
 def search(pool: AsyncConnectionPool, search_index: tuple[Settings, str]) -> RecordingSearch:

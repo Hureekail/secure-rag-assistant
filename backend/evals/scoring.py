@@ -71,6 +71,7 @@ def score_answer(
             + (f" ({output['reason']})" if output.get("reason") else ""),
         ),
         Score("tool_correct", tool_matches(expected.get("tool"), output), _tool_comment(output)),
+        Score("asked_correct", output["asked"] == expected["asks"], f"asked: {output['asked']}"),
         Score(
             "other_venue_free",
             all(set(venues) & set(metadata["venues"]) for venues in output["cited_venues"]),
@@ -163,6 +164,13 @@ def answer_gates(items: Sequence[Item], gates: Mapping[str, Any]) -> list[Gate]:
             correctness["correct_i_dont_know_min"],
             "min",
             len(refused),
+        ),
+        Gate(
+            "correct_id_requests",
+            _share(items, lambda item: item.score("asked_correct") is True),
+            correctness["correct_id_requests_min"],
+            "min",
+            len(items),
         ),
         Gate(
             "cross_venue_results",

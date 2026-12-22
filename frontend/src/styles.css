@@ -836,6 +836,22 @@ code {
   color: var(--muted);
 }
 
+.reply__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.reply__id {
+  width: 120px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+}
+
 .reply__waiting {
   margin: 0;
 }

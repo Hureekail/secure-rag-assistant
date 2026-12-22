@@ -13,7 +13,7 @@ from exhibition_assistant.privacy.masking import Masker
 from tests import documents
 from tests.fakes import document_vault
 from tests.postgres import create_migrated_database, opened
-from tests.search_fakes import FakeDocumentSource, FakeEmbedder, make_syncer
+from tests.search_fakes import FakeDocumentSource, FakeEmbedder, make_ingestion
 
 
 async def _build_index(settings: Settings, masker: Masker) -> str:
@@ -21,7 +21,7 @@ async def _build_index(settings: Settings, masker: Masker) -> str:
     pipeline = Pipeline(masker=masker, embedder=FakeEmbedder(), vault=document_vault())
     source = FakeDocumentSource(documents.listed_versions(), documents.files())
     async with opened(create_pool(settings)) as pool:
-        await make_syncer(source, PostgresIndexStore(pool), pipeline).run_once()
+        await make_ingestion(source, PostgresIndexStore(pool), pipeline).run_once()
     return pipeline.index_version.name
 
 

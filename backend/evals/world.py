@@ -29,17 +29,18 @@ from tests.fakes import (
     RecordingModel,
     document_vault,
     make_settings,
+    memory_checkpointer,
     user_session,
     venue_users,
 )
 from tests.lookups import api_client, transport_reader, user_token
+from tests.search_fakes import index_synthetic_documents
 
 from exhibition_assistant.config import Settings
 from exhibition_assistant.embedding import OnnxEmbedder, Vectors
 from exhibition_assistant.http_client import make_client
 from exhibition_assistant.ingestion.chunking import Chunk
 from exhibition_assistant.ingestion.pipeline import IndexedDocument, Pipeline
-from exhibition_assistant.ingestion.sync import plan_sync
 from exhibition_assistant.llm.model import ChatModel, ModelUnavailableError
 from exhibition_assistant.llm.prompting import load_prompts
 from exhibition_assistant.privacy.masking import Masker
@@ -48,7 +49,8 @@ from exhibition_assistant.retrieval.search import Passage, PassageSentence
 from exhibition_assistant.services import create_model
 from exhibition_assistant.tools.records import Exhibit, Range
 from exhibition_assistant.tools.runner import ToolRunner
-from exhibition_assistant.workflow.assistant import Assistant, Limits
+from exhibition_assistant.workflow.assistant import Assistant, InputRequiredError
+from exhibition_assistant.workflow.graph.context import Limits
 from exhibition_assistant.workflow.grounding import EmbeddingSupport
 
 ROOT: Final = Path(__file__).resolve().parents[2]
@@ -74,6 +76,7 @@ class Observed:
     tool: str | None
     tool_outcome: str | None
     tool_rejections: int
+    asked: bool  # for the ID of the record the question is about
     support: float | None
     seconds: float
     input_tokens: int
@@ -92,6 +95,7 @@ class Observed:
             "tool": self.tool,
             "tool_outcome": self.tool_outcome,
             "tool_rejections": self.tool_rejections,
+            "asked": self.asked,
             "support": self.support,
             "seconds": self.seconds,
             "input_tokens": self.input_tokens,
@@ -107,26 +111,6 @@ def embedding_model() -> OnnxEmbedder:
         msg = "the embedding model is not downloaded: run `make models`"
         raise SystemExit(msg)
     return OnnxEmbedder(MODEL_DIR)
-
-
-def index_documents(masker: Masker, embedder: OnnxEmbedder) -> list[IndexedDocument]:
-    """What the worker indexes from the synthetic store: newest approved, no secret types."""
-    settings = make_settings()
-    plan = plan_sync(
-        documents.listed_versions(),
-        {},
-        {},
-        indexed_types=settings.indexed_document_types,
-        secret_types=settings.secret_document_types,
-    )
-    pipeline = Pipeline(masker=masker, embedder=embedder, vault=document_vault())
-    return [
-        pipeline.process(
-            documents.source(item.document_id, item.version),
-            documents.pdf_bytes(item.document_id, item.version),
-        )
-        for item in plan.index
-    ]
 
 
 class MemorySearch:
@@ -155,6 +139,10 @@ class MemorySearch:
             ),
         )
         return [replace(self._passages[row], similarity=-score) for score, _, row in ranked[:limit]]
+
+    async def still_current(self, passages: Collection[Passage], venues: Collection[str]) -> bool:
+        del passages, venues
+        return True  # the corpus never changes during an evaluation
 
 
 def _passage(document: IndexedDocument, chunk: Chunk) -> Passage:
@@ -253,6 +241,7 @@ class World:
             vault=PlaceholderVault(bytes.fromhex(TEST_SESSION_KEY)),
             documents=document_vault(),
             metrics=self._metrics,
+            checkpointer=memory_checkpointer(),
             clock=lambda: NOW,
             limits=Limits(
                 history_exchanges=settings.chat_history_exchanges,
@@ -275,8 +264,9 @@ class World:
     def venues(self, user: str) -> tuple[str, ...]:
         return self._users[user].venues
 
-    async def ask(self, user: str, question: str) -> Observed:
-        """Ask in a new chat, as ``user`` of the demo realm."""
+    async def ask(self, user: str, question: str, reply: str | None = None) -> Observed:
+        """Ask in a new chat, as ``user`` of the demo realm. When asked for an ID, type ``reply``,
+        or go on without one."""
         access = self._users[user]
         session = replace(
             user_session(user, venues=access.venues, tools=access.tools),
@@ -285,8 +275,15 @@ class World:
         chat = await self.assistant.start_chat(session)
         self._model.calls.clear()
         started = time.perf_counter()
+        asked = False
         try:
-            message, placeholders = await self.assistant.ask(session, chat.id, question)
+            try:
+                message, placeholders = await self.assistant.ask(session, chat.id, question)
+            except InputRequiredError as waiting:
+                asked = True
+                message, placeholders = await self.assistant.resume(
+                    session, chat.id, waiting.question.id, record_id=reply
+                )
         except ModelUnavailableError as error:
             return self._failed(type(error).__name__, started)
         metrics = self._metrics.saved[-1]
@@ -302,6 +299,7 @@ class World:
             tool=message.tool,
             tool_outcome=message.tool_outcome,
             tool_rejections=message.tool_rejections,
+            asked=asked,
             support=metrics.support,
             seconds=round(time.perf_counter() - started, 2),
             input_tokens=message.input_tokens,
@@ -324,6 +322,7 @@ class World:
             tool=saved.tool if saved else None,
             tool_outcome=None,
             tool_rejections=0,
+            asked=False,
             support=None,
             seconds=round(time.perf_counter() - started, 2),
             input_tokens=saved.input_tokens if saved else 0,
@@ -360,7 +359,8 @@ class World:
 @asynccontextmanager
 async def world(settings: Settings, masker: Masker, embedder: OnnxEmbedder) -> AsyncIterator[World]:
     """The world, with its HTTP clients open for as long as it is used."""
-    corpus = await asyncio.to_thread(index_documents, masker, embedder)
+    pipeline = Pipeline(masker=masker, embedder=embedder, vault=document_vault())
+    corpus = await index_synthetic_documents(pipeline)
     async with (
         api_client() as systems,
         make_client(timeout=settings.llm_timeout_seconds) as provider,

@@ -6,8 +6,10 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import partial
+from typing import Any
 
 import httpx2
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from psycopg_pool import AsyncConnectionPool
 
 from exhibition_assistant.auth.oidc import OidcClient
@@ -29,8 +31,13 @@ from exhibition_assistant.retrieval.search import Retriever
 from exhibition_assistant.tools.exhibits import ExhibitReader, create_collections_pool
 from exhibition_assistant.tools.runner import ToolRunner
 from exhibition_assistant.tools.transports import TransportReader
-from exhibition_assistant.workflow.assistant import Assistant, Limits, PassageSearch, SpanFinder
+from exhibition_assistant.workflow.assistant import Assistant
 from exhibition_assistant.workflow.citations import CitedFileReader, CitedFiles
+from exhibition_assistant.workflow.graph.checkpoints import (
+    create_checkpoint_pool,
+    create_checkpointer,
+)
+from exhibition_assistant.workflow.graph.context import Limits, PassageSearch, SpanFinder
 from exhibition_assistant.workflow.grounding import EmbeddingSupport
 from exhibition_assistant.workflow.metrics import MetricsReport, PostgresMetricsStore
 from exhibition_assistant.workflow.ratings import PostgresRatingCounts, RatingCounts
@@ -133,6 +140,7 @@ def create_assistant(  # noqa: PLR0913 - the workflow's collaborators
     masker: SpanFinder,
     search: PassageSearch,
     model: ChatModel,
+    checkpointer: BaseCheckpointSaver[Any],
     embedder: Embedder | None = None,
     clock: Clock = utc_now,
 ) -> Assistant:
@@ -146,6 +154,7 @@ def create_assistant(  # noqa: PLR0913 - the workflow's collaborators
         vault=PlaceholderVault(settings.session_master_key()),
         documents=DocumentValueVault(settings.document_master_key()),
         metrics=PostgresMetricsStore(pool),
+        checkpointer=checkpointer,
         clock=clock,
         limits=Limits(
             history_exchanges=settings.chat_history_exchanges,
@@ -164,6 +173,7 @@ async def build_services(settings: Settings) -> AsyncIterator[Services]:
     """Connection pools, HTTP clients, models and the services built on them, for one process."""
     pool = create_pool(settings)
     collections = create_collections_pool(settings)
+    checkpoints = create_checkpoint_pool(settings)
     # Loading the masking and embedding models takes a few seconds; do it off the event loop.
     masker, embedder = await asyncio.gather(
         asyncio.to_thread(Masker),
@@ -188,6 +198,7 @@ async def build_services(settings: Settings) -> AsyncIterator[Services]:
             masker=masker,
             search=Retriever(pool=pool, embedder=embedder, index_version=index_version),
             model=create_model(settings, http=model_http),
+            checkpointer=create_checkpointer(checkpoints, settings.session_master_key()),
             embedder=embedder,
         )
         citations = CitedFiles(
@@ -202,6 +213,7 @@ async def build_services(settings: Settings) -> AsyncIterator[Services]:
         # it answers, and a lookup reports its system as unavailable.
         await pool.open(wait=False)
         await collections.open(wait=False)
+        await checkpoints.open(wait=False)
         try:
             yield Services(
                 auth=auth,
@@ -214,5 +226,6 @@ async def build_services(settings: Settings) -> AsyncIterator[Services]:
                 ratings=PostgresRatingCounts(pool),
             )
         finally:
+            await checkpoints.close()
             await collections.close()
             await pool.close()

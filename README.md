@@ -22,7 +22,9 @@ The numbers in the diagram mark where checks run at a trust boundary.
    replaced with placeholders before anything leaves the server.
 3. **Tool choice and code check.** A small model may suggest one read-only lookup from the
    user's allowed list. Code checks that the tool exists, that the user may use it, that the
-   arguments are valid and that the record ID is one the user named in the chat. A rejected request goes back to the model as an error, and nothing runs.
+   arguments are valid and that the record ID is one the user named in the chat. A rejected
+   request goes back to the model as an error, and nothing runs. If the question is about one
+   record but names no ID, the assistant pauses and asks for it.
 4. **Lookups and search.** Allowed lookups query the existing systems with the venue taken from
    the login and return allow-listed fields only. For every question, code also searches the
    PDF index: the user's venues, newest approved version only.
@@ -44,7 +46,7 @@ the chat. Code checks the answer before it is shown.
 
 ### Documents and search
 
-A background worker keeps the index in step with the document store:
+A background worker keeps the index in step with the document store, a few documents at a time:
 
 1. Extract the text page by page, and strip hidden text (white, tiny, off-page or zero-width).
    Phrases that look like instructions to an AI flag the document for review.
@@ -163,7 +165,10 @@ pinned by SHA-256 and checked at build and at start.
   relevant chunks, already filtered by venue. Exhibit and transport records are read live by
   tools, never indexed.
 - **Fixed workflow over an agent.** The steps are known (understand, look up, answer), so a fixed
-  workflow is more stable and easier to secure. No agent framework.
+  workflow is more stable and easier to secure. It runs as a LangGraph graph whose every edge is
+  drawn in code; no prebuilt agent is used. Every step is saved, sealed, so a question that waits
+  for an ID, or was cut off by a restart, continues where it stopped. The indexing worker is a
+  graph too, without saved steps, because its state holds unmasked text.
 - **No agent writing SQL.** One malicious PDF could make it read valuations or other venues'
   data, with only the prompt to stop it. Fixed queries and a few read-only tools remove that.
 - **PDF search is not a tool.** Code searches the index for every question; the model picks only
@@ -190,18 +195,19 @@ Decision records: [docs/adr](docs/adr/README.md).
 
 ## Evaluation
 
-`make eval` runs 28 questions through the whole assistant with the real model, plus the masking,
+`make eval` runs 38 questions through the whole assistant with the real model, plus the masking,
 search and grounding sets, and checks the release gates in
 [evals/gates.yaml](evals/gates.yaml): correct answers, valid sources, correct "I don't know",
-no other venue's data, no restricted value sent to the model or shown in an answer, injected
+asking for an ID only when one is missing, no other venue's data, no restricted value sent to the model or shown in an answer, injected
 tool requests blocked, and answer time. Every score comes from code; no model judges another
 ([ADR-0027](docs/adr/0027-langfuse-evaluation-runner.md)).
 
 The questions cover all four languages, answers from documents and from lookups, data of a
-venue the user does not have, a tool the user may not use, and a PDF with planted instructions.
+venue the user does not have, a tool the user may not use, questions that leave out an ID, and a
+PDF with planted instructions.
 Each run writes `evals/reports/latest.md` and exits with an error when a gate is missed.
 
-A run of the answer set makes about 60 requests to the free Gemini tier, all to Gemini
+A run of the answer set makes about 80 requests to the free Gemini tier, all to Gemini
 Flash-Lite; the report names the models used.
 
 ### Langfuse

@@ -6,9 +6,9 @@ model. The same schemas are given to the model as strict JSON schemas, so a well
 never sends anything else, and the code check refuses whatever a fooled one does send.
 """
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any, Final
+from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -17,6 +17,9 @@ TRANSPORT_ID_PATTERN: Final = r"^TR-[0-9]{1,6}$"
 
 ExhibitId = Annotated[str, StringConstraints(pattern=EXHIBIT_ID_PATTERN)]
 TransportId = Annotated[str, StringConstraints(pattern=TRANSPORT_ID_PATTERN)]
+
+
+RecordKind = Literal["exhibit", "transport"]
 
 
 class Arguments(BaseModel):
@@ -31,6 +34,10 @@ class ExhibitArguments(Arguments):
 
 class TransportArguments(Arguments):
     id: TransportId = Field(description="Transport ID, for example TR-1.")
+
+
+class MissingId(Arguments):
+    kind: RecordKind
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,3 +118,35 @@ GET_TRANSPORT: Final = Tool(
 )
 
 REGISTRY: Final = Registry([GET_EXHIBIT, GET_TRANSPORT])
+LOOKUPS: Final[Mapping[RecordKind, Tool]] = {"exhibit": GET_EXHIBIT, "transport": GET_TRANSPORT}
+KINDS: Final[Mapping[str, RecordKind]] = {tool.name: kind for kind, tool in LOOKUPS.items()}
+
+ASK_FOR_ID: Final = "ask_for_id"
+
+
+def ask_for_id(allowed: Collection[str]) -> dict[str, Any]:
+    """Not a lookup: the model's way to say that the user must first name a record. Only the kind
+    of record comes from the model; the server words the question."""
+    return {
+        "type": "function",
+        "function": {
+            "name": ASK_FOR_ID,
+            "description": (
+                "Ask the user for the ID of the one exhibit or transport the question is about, "
+                "when neither the question nor the conversation names it."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "enum": [kind for kind, tool in LOOKUPS.items() if tool.name in allowed],
+                        "description": "What the missing ID names.",
+                    }
+                },
+                "required": ["kind"],
+                "additionalProperties": False,
+            },
+            "strict": True,
+        },
+    }

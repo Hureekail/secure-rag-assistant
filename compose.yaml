@@ -103,6 +103,8 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+    # On a stop, questions in progress finish their current step and stay open (ADR-0030).
+    stop_grace_period: 30s
     networks: [internal, outbound]
 
   worker:

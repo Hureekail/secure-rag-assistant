@@ -16,10 +16,12 @@ user who may read the document sees them, and the model never does. An unnumbere
 import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import field
 from functools import partial
 from typing import Final
 from uuid import UUID
+
+from pydantic.dataclasses import dataclass
 
 from exhibition_assistant.auth.crypto import Sealer
 from exhibition_assistant.privacy.masking import NAMES, replace_spans

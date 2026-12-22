@@ -10,6 +10,10 @@
  */
 
 export const QUESTION_MAX_CHARS = 2000
+export const RECORD_ID_MAX_CHARS = 32
+
+/** The detail of an answer whose connection broke: it may still be stored. */
+export const CUT_OFF = 'cut off'
 
 const CHATS_URL = '/api/chats'
 const CSRF_HEADER = 'X-CSRF-Token'
@@ -85,11 +89,20 @@ export interface Message {
   readonly rating: Rating | null
 }
 
+/** A question that waits for its user, or was cut off by a restart (ADR-0030). */
+export interface OpenQuestion {
+  readonly id: string
+  readonly question: string
+  /** What the assistant asks the user first; null for a question that was interrupted. */
+  readonly asks: string | null
+}
+
 export interface Chat {
   readonly id: string
   /** The venues this chat searches: all the user's, or those an admin chose (ADR-0023). */
   readonly venues: readonly string[]
   readonly messages: readonly Message[]
+  readonly openQuestion: OpenQuestion | null
 }
 
 /** A chat in the list: its first question as the title (null before any) and its venues. */
@@ -99,6 +112,9 @@ export interface ChatSummary {
   readonly venues: readonly string[]
   readonly updatedAt: string
 }
+
+/** Hears the name of each step of a question as it starts. */
+export type OnStep = (step: string) => void
 
 /** A request the back end refused, or one that got no usable answer (status 0). */
 export class ChatRequestError extends Error {
@@ -241,14 +257,21 @@ export function parseMessage(value: unknown): Message {
 }
 
 interface Call {
-  readonly method?: 'GET' | 'POST' | 'PUT'
+  readonly method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  readonly accept?: string
   readonly csrfToken?: string
   readonly body?: unknown
   readonly signal?: AbortSignal
 }
 
 async function call(url: string, options: Call = {}): Promise<unknown> {
-  const headers: Record<string, string> = { Accept: 'application/json' }
+  const response = await request(url, options)
+  return response.json().catch(() => null)
+}
+
+/** Sends a request; anything but a success is thrown. */
+async function request(url: string, options: Call): Promise<Response> {
+  const headers: Record<string, string> = { Accept: options.accept ?? 'application/json' }
   if (options.csrfToken !== undefined) {
     headers[CSRF_HEADER] = options.csrfToken
   }
@@ -274,12 +297,56 @@ async function call(url: string, options: Call = {}): Promise<unknown> {
     }
     throw new ChatRequestError(0, 'unreachable')
   }
-  const body: unknown = await response.json().catch(() => null)
   if (!response.ok) {
-    const detail = isObject(body) && typeof body.detail === 'string' ? body.detail : ''
-    throw new ChatRequestError(response.status, detail)
+    throw refusal(response.status, await response.json().catch(() => null))
   }
-  return body
+  return response
+}
+
+function refusal(status: number, body: unknown): ChatRequestError {
+  const detail = isObject(body) && typeof body.detail === 'string' ? body.detail : ''
+  return new ChatRequestError(status, detail)
+}
+
+/** The answer to a question, after the steps the back end sends as events (ADR-0030). */
+async function answer(
+  url: string,
+  options: Call,
+  onStep: OnStep,
+): Promise<Message | OpenQuestion> {
+  const response = await request(url, { ...options, accept: 'text/event-stream' })
+  for await (const { name, data } of events(response)) {
+    if (name === 'step' && typeof data === 'string') {
+      onStep(data)
+    } else if (name === 'message') {
+      return parseMessage(data)
+    } else if (name === 'input_required') {
+      return parseOpenQuestion(data) ?? malformed('question')
+    } else if (name === 'error') {
+      throw refusal(isObject(data) && typeof data.status === 'number' ? data.status : 500, data)
+    }
+  }
+  throw new ChatRequestError(0, CUT_OFF)
+}
+
+/** The events of a stream, each an "event:" and a "data:" line and an empty line after it. */
+async function* events(response: Response): AsyncGenerator<{ name: string; data: unknown }> {
+  const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader()
+  let received = ''
+  while (reader !== undefined) {
+    const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }))
+    if (done) {
+      return
+    }
+    const blocks = (received + (value ?? '')).split('\n\n')
+    received = blocks.pop() ?? ''
+    for (const block of blocks) {
+      const [, name, data] = /^event: (.*)\ndata: (.*)$/.exec(block) ?? []
+      if (name !== undefined && data !== undefined) {
+        yield { name, data: JSON.parse(data) }
+      }
+    }
+  }
 }
 
 function parseVenues(value: unknown): readonly string[] {
@@ -319,7 +386,16 @@ export async function openChat(id: string, signal: AbortSignal): Promise<Chat> {
     malformed('chat')
   }
   const venues = isObject(body) && isObject(body.chat) ? parseVenues(body.chat.venues) : []
-  return { id, venues, messages: messages.map(parseMessage) }
+  const openQuestion = isObject(body) ? parseOpenQuestion(body.open_question) : null
+  return { id, venues, messages: messages.map(parseMessage), openQuestion }
+}
+
+function parseOpenQuestion(value: unknown): OpenQuestion | null {
+  if (!isObject(value) || typeof value.id !== 'string' || typeof value.question !== 'string') {
+    return null
+  }
+  const asks = typeof value.asks === 'string' ? value.asks : null
+  return { id: value.id, question: value.question, asks }
 }
 
 /**
@@ -338,10 +414,39 @@ export async function startChat(csrfToken: string, venues?: readonly string[]): 
   return body.id
 }
 
-/** Asks one question in a chat; the answer comes back when it is ready (no streaming). */
-export async function ask(chatId: string, question: string, csrfToken: string): Promise<Message> {
+/** Asks one question in a chat. Only its steps are streamed: the answer comes checked, as one. */
+export async function ask(
+  chatId: string,
+  question: string,
+  csrfToken: string,
+  onStep: OnStep,
+): Promise<Message | OpenQuestion> {
   const url = `${CHATS_URL}/${encodeURIComponent(chatId)}/messages`
-  return parseMessage(await call(url, { method: 'POST', csrfToken, body: { question } }))
+  return answer(url, { method: 'POST', csrfToken, body: { question } }, onStep)
+}
+
+function openQuestionUrl(chatId: string, id: string): string {
+  return `${CHATS_URL}/${encodeURIComponent(chatId)}/runs/${encodeURIComponent(id)}`
+}
+
+/**
+ * Continues an open question after its last finished step (ADR-0030). One that waits for a
+ * record's ID goes on with ``recordId``, or without one (null).
+ */
+export async function resume(
+  chatId: string,
+  id: string,
+  recordId: string | null,
+  csrfToken: string,
+  onStep: OnStep,
+): Promise<Message | OpenQuestion> {
+  const url = `${openQuestionUrl(chatId, id)}/resume`
+  return answer(url, { method: 'POST', csrfToken, body: { record_id: recordId } }, onStep)
+}
+
+/** Gives up an interrupted question. */
+export async function discard(chatId: string, id: string, csrfToken: string): Promise<void> {
+  await call(openQuestionUrl(chatId, id), { method: 'DELETE', csrfToken })
 }
 
 /** Rates an answer of the chat as helpful or not, or takes the rating back (null). */

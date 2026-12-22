@@ -31,6 +31,7 @@ from tests.fakes import (
     MemoryTransports,
     PatternFinder,
     make_settings,
+    memory_checkpointer,
 )
 
 
@@ -203,6 +204,7 @@ def test_the_assistant_refuses_to_start_without_the_document_key() -> None:
             masker=PatternFinder(),
             search=FakeSearch(),
             model=SimulatedModel(),
+            checkpointer=memory_checkpointer(),
         )
 
 

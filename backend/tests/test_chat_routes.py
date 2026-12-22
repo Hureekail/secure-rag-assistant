@@ -1,5 +1,7 @@
 """The chat and cited-document routes: sessions, CSRF, validation, error answers, no caching."""
 
+import asyncio
+import json
 from collections.abc import Mapping, Sequence
 from datetime import timedelta
 from typing import Any
@@ -8,6 +10,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.requests import ClientDisconnect
 
 from exhibition_assistant.config import Settings
 from exhibition_assistant.llm.model import (
@@ -714,3 +717,269 @@ def test_an_exported_question_is_one_trace_without_its_text(
     )
     for text in (QUESTION, PHONE_NUMBER, "loading bay", body["answer"], body["parts"][0]["text"]):
         assert text not in sent
+
+
+# An interrupted question (ADR-0030)
+
+
+@pytest.fixture
+def interrupted(
+    client: TestClient,
+    anna: dict[str, str],
+    services: Services,
+    model: RecordingModel,
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[str, str]:
+    """A chat and its question, cut off by a shutdown; the API then runs again."""
+    complete = model.complete
+
+    async def stopping(*arguments: Any, **options: Any) -> Completion:
+        services.assistant.stop()
+        return await complete(*arguments, **options)
+
+    chat_id = start_chat(client, anna)
+    with monkeypatch.context() as patch:
+        patch.setattr(model, "complete", stopping)
+        response = ask(client, chat_id, anna)
+    assert response.status_code == 503
+    assert response.json() == {"detail": "the assistant is restarting"}
+    assert response.headers["retry-after"] == "10"
+    monkeypatch.setattr(services.assistant, "_stopping", False)
+    question = client.get(f"/api/chats/{chat_id}").json()["open_question"]
+    assert question["question"] == QUESTION
+    return chat_id, question["id"]
+
+
+def test_an_interrupted_question_is_continued(
+    client: TestClient, anna: dict[str, str], interrupted: tuple[str, str]
+) -> None:
+    chat_id, run_id = interrupted
+
+    response = client.post(f"/api/chats/{chat_id}/runs/{run_id}/resume", headers=anna)
+
+    assert response.status_code == 201
+    assert response.headers["cache-control"] == "no-store"
+    body = response.json()
+    assert (body["id"], body["question"], body["outcome"]) == (run_id, QUESTION, "answered")
+    chat = client.get(f"/api/chats/{chat_id}").json()
+    assert [message["id"] for message in chat["messages"]] == [run_id]
+    assert chat["open_question"] is None
+    again = client.post(f"/api/chats/{chat_id}/runs/{run_id}/resume", headers=anna)
+    assert again.status_code == 404
+
+
+def test_an_interrupted_question_is_discarded(
+    client: TestClient, anna: dict[str, str], interrupted: tuple[str, str]
+) -> None:
+    chat_id, run_id = interrupted
+
+    response = client.delete(f"/api/chats/{chat_id}/runs/{run_id}", headers=anna)
+
+    assert response.status_code == 204
+    chat = client.get(f"/api/chats/{chat_id}").json()
+    assert (chat["messages"], chat["open_question"]) == ([], None)
+
+
+def test_an_outdated_question_must_be_asked_again(
+    client: TestClient, anna: dict[str, str], interrupted: tuple[str, str], search: FakeSearch
+) -> None:
+    chat_id, run_id = interrupted
+    search.passages = []
+
+    response = client.post(f"/api/chats/{chat_id}/runs/{run_id}/resume", headers=anna)
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "this question can no longer be continued; ask it again"}
+
+
+def test_continuing_and_discarding_need_a_session_and_its_csrf_token(
+    client: TestClient, anna: dict[str, str], interrupted: tuple[str, str]
+) -> None:
+    del anna
+    chat_id, run_id = interrupted
+    run = f"/api/chats/{chat_id}/runs/{run_id}"
+    requests = [("POST", f"{run}/resume"), ("DELETE", run)]
+
+    for expected in (403, 401):
+        for method, url in requests:
+            response = client.request(method, url, headers={"Origin": ORIGIN})
+            assert response.status_code == expected
+        client.cookies.clear()
+
+
+# Live progress (ADR-0030)
+
+EVENTS = {"Accept": "text/event-stream"}
+
+
+def events(response: Any) -> list[tuple[str, Any]]:
+    """The events of a stream: their names and data."""
+    blocks = [block.split("\n") for block in response.text.split("\n\n") if block]
+    return [
+        (name.removeprefix("event: "), json.loads(data.removeprefix("data: ")))
+        for name, data in blocks
+    ]
+
+
+def test_a_streamed_question_sends_its_steps_then_the_answer(
+    client: TestClient, anna: dict[str, str]
+) -> None:
+    chat_id = start_chat(client, anna)
+
+    response = ask(client, chat_id, anna, "Where is exhibit EX-1 now?", **EVENTS)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-accel-buffering"] == "no"
+    *steps, (name, message) = events(response)
+    assert {kind for kind, _ in steps} == {"step"}
+    names = [step for _, step in steps]
+    assert names[0] == "clean"
+    assert set(names[1:4]) == {"search", "tool_choice", "lookup"}
+    assert names[4:] == ["answer", "check", "store"]
+    assert name == "message"
+    assert message == client.get(f"/api/chats/{chat_id}").json()["messages"][0]
+
+
+def test_a_refused_question_is_an_ordinary_error_even_when_streamed(
+    client: TestClient, anna: dict[str, str]
+) -> None:
+    response = ask(client, str(uuid4()), anna, **EVENTS)
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "chat not found"}
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (
+            ModelBusyError("rate limited"),
+            {"status": 503, "detail": "the assistant is busy", "retry_after": "30"},
+        ),
+        (
+            ValueError(QUESTION),
+            {"status": 500, "detail": "internal error", "retry_after": None},
+        ),
+    ],
+)
+def test_a_failure_after_the_first_step_ends_the_stream(  # noqa: PLR0913, PLR0917
+    client: TestClient,
+    anna: dict[str, str],
+    model: RecordingModel,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    expected: dict[str, Any],
+) -> None:
+    async def failing(*_arguments: Any, **_options: Any) -> Completion:
+        raise error
+
+    monkeypatch.setattr(model, "complete", failing)
+
+    response = ask(client, start_chat(client, anna), anna, **EVENTS)
+
+    assert response.status_code == 200
+    assert events(response)[-1] == ("error", expected)
+
+
+def test_an_interrupted_question_streams_only_the_steps_left(
+    client: TestClient, anna: dict[str, str], interrupted: tuple[str, str]
+) -> None:
+    chat_id, run_id = interrupted
+
+    response = client.post(f"/api/chats/{chat_id}/runs/{run_id}/resume", headers={**anna, **EVENTS})
+
+    *steps, (name, message) = events(response)
+    assert "clean" not in [step for _, step in steps]
+    assert (name, message["id"]) == ("message", run_id)
+
+
+def test_the_answer_is_stored_when_the_browser_goes_away(
+    app: FastAPI,
+    provider: FakeProvider,
+    chats: MemoryChatStore,
+    model: RecordingModel,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The connection breaks after the first step; a shutdown waits for the question."""
+    complete = model.complete
+
+    async def slow(*arguments: Any, **options: Any) -> Completion:
+        await asyncio.sleep(0.05)
+        return await complete(*arguments, **options)
+
+    monkeypatch.setattr(model, "complete", slow)
+
+    async def sent(message: Any) -> None:
+        if message["type"] == "http.response.body":
+            raise OSError("the browser is gone")
+
+    with TestClient(app, follow_redirects=False) as client:
+        sign_in(client, provider)
+        headers = {"Origin": ORIGIN, "X-CSRF-Token": session_view(client)["csrf_token"], **EVENTS}
+        request = client.build_request(
+            "POST",
+            f"/api/chats/{start_chat(client, headers)}/messages",
+            json={"question": QUESTION},
+            headers=headers,
+        )
+
+        async def received() -> Any:
+            return {"type": "http.request", "body": request.read()}
+
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.4"},
+            "method": request.method,
+            "path": request.url.path,
+            "query_string": b"",
+            "headers": [(name.lower(), value) for name, value in request.headers.raw],
+        }
+        assert client.portal is not None
+        with pytest.raises(ClientDisconnect):
+            client.portal.call(app, scope, received, sent)
+        assert chats.stored == []
+
+    (message,) = chats.stored
+    assert message.outcome == "answered"
+
+
+# A question that waits for an ID (ADR-0030)
+
+
+def test_a_question_without_an_id_asks_for_it_and_goes_on(
+    client: TestClient, anna: dict[str, str]
+) -> None:
+    chat_id = start_chat(client, anna)
+    question = "How long may our bronze horse exhibit wait in the loading bay?"
+
+    response = ask(client, chat_id, anna, question)
+
+    assert response.status_code == 202
+    asked = response.json()
+    assert asked["question"] == question
+    assert asked["asks"] == "Which exhibit do you mean? Please type its ID, such as EX-1."
+    assert client.get(f"/api/chats/{chat_id}").json()["open_question"] == asked
+    run = f"/api/chats/{chat_id}/runs/{asked['id']}/resume"
+    refused = client.post(run, json={"record_id": "TR-1"}, headers={**anna, **EVENTS})
+    assert refused.status_code == 422
+    assert refused.json() == {"detail": "this is not a record ID of the kind asked for"}
+
+    answer = client.post(run, json={"record_id": "EX-1"}, headers=anna)
+
+    assert answer.status_code == 201
+    assert answer.json()["question"] == f"{question} (EX-1)"
+    assert [source["id"] for source in answer.json()["sources"]] == ["T1"]
+
+
+def test_a_streamed_question_ends_with_what_it_needs(
+    client: TestClient, anna: dict[str, str]
+) -> None:
+    chat_id = start_chat(client, anna)
+
+    response = ask(client, chat_id, anna, "When does our next transport leave?", **EVENTS)
+
+    name, asked = events(response)[-1]
+    assert name == "input_required"
+    assert asked == client.get(f"/api/chats/{chat_id}").json()["open_question"]

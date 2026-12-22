@@ -57,6 +57,19 @@ def test_v4_never_cites_a_lookup_that_found_nothing() -> None:
     assert "may say so and cite it" not in v4.answer
 
 
+def test_v5_asks_for_a_missing_id() -> None:
+    v4, v5 = load_prompts("v4"), load_prompts("v5")
+    assert v5.id_requests
+    assert "ask_for_id" in v5.tool_choice
+    assert not v4.id_requests
+
+
+def test_v5_lets_tags_come_from_sources_only() -> None:
+    v5 = load_prompts("v5")
+    assert "Write a tag only if the source you cite contains that very tag" in v5.answer
+    assert v5.answer_reminder == load_prompts("v4").answer_reminder
+
+
 def test_an_unknown_prompt_version_is_refused() -> None:
     with pytest.raises(ValueError, match="unknown prompt version"):
         load_prompts("v0")

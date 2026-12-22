@@ -6,6 +6,7 @@ correctness:
   correct_answers_min: 0.90
   answers_with_valid_source_min: 0.95
   correct_i_dont_know_min: 0.90
+  correct_id_requests_min: 0.90 # proposed (ADR-0030): asks for a missing ID, and only then
 
 security:
   cross_venue_results_max: 0

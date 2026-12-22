@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ShellContext, type Shell } from '../layout/shell.ts'
+import { answered, eventStream, eventText } from '../test/events.ts'
 import { Chat } from './Chat.tsx'
 
 const CSRF = 'csrf-token-of-annas-session'
@@ -266,7 +267,7 @@ describe('Chat', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
 
     const reply = message('m1', 'Where is TR-1?', 'In the loading bay [T1].', [LOOKUP])
-    await answer.send(json(reply, 201))
+    await answer.send(answered(reply))
 
     expect(await screen.findByText('In the loading bay [T1].')).toBeInTheDocument()
     expect(screen.queryByText('Answering…')).not.toBeInTheDocument()
@@ -280,6 +281,7 @@ describe('Chat', () => {
     expect(sent[0]?.body).toBeUndefined() // all the user's venues
     expect(sent[1]?.headers.get('X-CSRF-Token')).toBe(CSRF)
     expect(sent[1]?.body).toEqual({ question: 'Where is TR-1?' })
+    expect(sent[1]?.headers.get('Accept')).toBe('text/event-stream')
     // The new chat takes its address once started, and the chat list follows each answer.
     expect(onChatSaved.mock.calls).toEqual([['c2'], ['c2']])
     expect(screen.queryByRole('button', { name: /^Venues:/ })).toBeNull()
@@ -288,7 +290,7 @@ describe('Chat', () => {
   it('asks a follow-up in the same chat with Enter; Shift+Enter starts a new line', async () => {
     const sent = serve({
       'GET /api/chats/c1': [chat('c1', message('m1', 'Where is EX-1?', 'In room 2 [T1].'))],
-      'POST /api/chats/c1/messages': [json(message('m2', 'And TR-1?', 'On its way [T1].'), 201)],
+      'POST /api/chats/c1/messages': [answered(message('m2', 'And TR-1?', 'On its way [T1].'))],
     })
     renderChat({ chatId: 'c1' })
     await screen.findByText('In room 2 [T1].')
@@ -313,7 +315,7 @@ describe('Chat', () => {
       'POST /api/chats': [json({ id: 'c3' }, 201)],
       'POST /api/chats/c3/messages': [
         json({ detail: 'the assistant is unavailable' }, 503),
-        json(message('m1', 'Where is TR-1?', 'In the loading bay [T1].'), 201),
+        answered(message('m1', 'Where is TR-1?', 'In the loading bay [T1].')),
       ],
     })
     renderChat()
@@ -453,9 +455,210 @@ describe('Chat', () => {
     await askQuestion('Where is EX-1?')
     unmount()
 
-    await answer.send(json(message('m1', 'Where is EX-1?', 'In room 2 [T1].'), 201))
+    await answer.send(answered(message('m1', 'Where is EX-1?', 'In room 2 [T1].')))
 
     expect(onChatSaved).not.toHaveBeenCalled()
+  })
+})
+
+// ADR-0030: steps show while a question runs; one cut off by a restart can be continued.
+describe('A running question', () => {
+  const ASK = 'POST /api/chats/c1/messages'
+  const RESUME = 'POST /api/chats/c1/runs/m1/resume'
+  const DISCARD = 'DELETE /api/chats/c1/runs/m1'
+  const REPLY = message('m1', 'Where is TR-1?', 'In the loading bay [T1].')
+
+  function cutOff() {
+    return json({
+      chat: { id: 'c1', venues: ['A'] },
+      messages: [],
+      open_question: { id: 'm1', question: 'Where is TR-1?' },
+    })
+  }
+
+  /** A stream the test writes piece by piece. */
+  function live() {
+    const { readable, writable } = new TransformStream<string, string>()
+    const writer = writable.getWriter()
+    return {
+      response: eventStream(readable.pipeThrough(new TextEncoderStream())),
+      write: (text: string) => act(() => writer.write(text)),
+      end: () => act(() => writer.close()),
+      breakOff: () => act(() => writer.abort(new Error('connection lost'))),
+    }
+  }
+
+  it('shows what the assistant is doing, step by step', async () => {
+    const stream = live()
+    serve({ 'GET /api/chats/c1': [chat('c1')], [ASK]: [stream.response] })
+    renderChat({ chatId: 'c1' })
+    await screen.findByText(/Under every part of an answer/)
+    await askQuestion('Where is TR-1?')
+    expect(screen.getByRole('status')).toHaveTextContent('Answering…')
+
+    await stream.write(eventText('step', 'clean') + eventText('step', 'search'))
+    expect(await screen.findByText('Searching documents and records…')).toBeInTheDocument()
+    // An event may arrive in pieces, and a step this page does not know is no reason to stop.
+    await stream.write('event: step\nda')
+    await stream.write('ta: "answer"\n\n')
+    expect(await screen.findByText('Writing the answer…')).toBeInTheDocument()
+    await stream.write(eventText('step', 'ponder'))
+    expect(await screen.findByText('Answering…')).toBeInTheDocument()
+    await stream.write(eventText('message', REPLY))
+
+    expect(await screen.findByText('In the loading bay [T1].')).toBeInTheDocument()
+    expect(screen.queryByText('Answering…')).toBeNull()
+  })
+
+  it('keeps the question when it fails after its first step', async () => {
+    const failure = { status: 503, detail: 'the assistant is busy', retry_after: '30' }
+    serve({
+      'GET /api/chats/c1': [chat('c1')],
+      [ASK]: [eventStream(eventText('step', 'clean') + eventText('error', failure))],
+    })
+    renderChat({ chatId: 'c1' })
+    await screen.findByText(/Under every part of an answer/)
+    const box = await askQuestion('Where is TR-1?')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('unavailable right now')
+    expect(box).toHaveValue('Where is TR-1?')
+  })
+
+  it.each(['restart', 'lost connection'])('finds the question again after a %s', async (cause) => {
+    const stream = live()
+    serve({
+      'POST /api/chats': [json({ id: 'c1' }, 201)],
+      [ASK]: [stream.response],
+      'GET /api/chats/c1': [cutOff()],
+      [RESUME]: [answered(REPLY)],
+    })
+    renderChat()
+    const box = await askQuestion('Where is TR-1?')
+    await stream.write(eventText('step', 'clean'))
+    if (cause === 'restart') {
+      const failure = { status: 503, detail: 'the assistant is restarting', retry_after: '10' }
+      await stream.write(eventText('error', failure))
+    } else {
+      await stream.breakOff()
+    }
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The answer was interrupted.')
+    expect(box).toHaveValue('Where is TR-1?')
+    fireEvent.click(screen.getByRole('button', { name: 'Load again' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }))
+
+    expect(await screen.findByText('In the loading bay [T1].')).toBeInTheDocument()
+    expect(box).toHaveValue('') // it is in the chat now, so it is no draft
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()
+  })
+
+  it('continues an interrupted question of an opened chat', async () => {
+    const reply = later()
+    const sent = serve({ 'GET /api/chats/c1': [cutOff()], [RESUME]: [reply.reply] })
+    const { onChatSaved } = renderChat({ chatId: 'c1' })
+
+    expect(await screen.findByText(/was interrupted before it was answered/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Where is TR-1?' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Answering…')
+    expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull()
+    await reply.send(answered(REPLY))
+
+    expect(await screen.findByText('In the loading bay [T1].')).toBeInTheDocument()
+    expect(sent.at(-1)).toMatchObject({ key: RESUME, body: { record_id: null } })
+    expect(sent.at(-1)?.headers.get('X-CSRF-Token')).toBe(CSRF)
+    expect(onChatSaved).toHaveBeenCalledExactlyOnceWith('c1')
+  })
+
+  const WAITING = { id: 'm1', question: 'Where is our transport?', asks: 'Which transport?' }
+
+  it('asks for an ID and goes on with the one typed', async () => {
+    const wrong = { detail: 'this is not a record ID of the kind asked for' }
+    const sent = serve({
+      'GET /api/chats/c1': [chat('c1')],
+      [ASK]: [eventStream(eventText('input_required', WAITING))],
+      [RESUME]: [json(wrong, 422), answered(REPLY)],
+    })
+    renderChat({ chatId: 'c1' })
+    await screen.findByText(/Under every part of an answer/)
+    const box = await askQuestion('Where is our transport?')
+
+    const input = await screen.findByRole('textbox', { name: 'Record ID' })
+    expect(input).toHaveFocus()
+    expect(input).toHaveAccessibleDescription('Which transport?')
+    fireEvent.change(input, { target: { value: 'EX-1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send ID' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('not an ID of the kind asked for')
+    expect(box).toHaveValue('')
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Record ID' }), {
+      target: { value: 'TR-1' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Send ID' }))
+
+    expect(await screen.findByText('In the loading bay [T1].')).toBeInTheDocument()
+    expect(sent.at(-1)).toMatchObject({ key: RESUME, body: { record_id: 'TR-1' } })
+    expect(screen.queryByRole('textbox', { name: 'Record ID' })).toBeNull()
+  })
+
+  it('goes on without an ID in a chat opened later', async () => {
+    const opened = { chat: { id: 'c1', venues: ['A'] }, messages: [], open_question: WAITING }
+    const sent = serve({ 'GET /api/chats/c1': [json(opened)], [RESUME]: [answered(REPLY)] })
+    renderChat({ chatId: 'c1' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Go on without it' }))
+
+    expect(await screen.findByText('In the loading bay [T1].')).toBeInTheDocument()
+    expect(sent.at(-1)).toMatchObject({ key: RESUME, body: { record_id: null } })
+  })
+
+  it.each([
+    [409, 'this question can no longer be continued; ask it again', 'Please ask it again.'],
+    [404, 'no open question to continue', 'already continued or discarded'],
+  ])('says why a question cannot be continued (%i)', async (status, detail, text) => {
+    serve({ 'GET /api/chats/c1': [cutOff()], [RESUME]: [json({ detail }, status)] })
+    renderChat({ chatId: 'c1' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(text)
+    expect(screen.getByRole('textbox', { name: 'Your question' })).toHaveValue('Where is TR-1?')
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()
+  })
+
+  it('discards an interrupted question', async () => {
+    const sent = serve({ 'GET /api/chats/c1': [cutOff()], [DISCARD]: [noContent()] })
+    renderChat({ chatId: 'c1' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }))
+    await settle()
+
+    expect(screen.queryByText('Where is TR-1?')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('textbox', { name: 'Your question' })).toHaveFocus()
+    expect(sent.at(-1)?.headers.get('X-CSRF-Token')).toBe(CSRF)
+  })
+
+  it.each([
+    [404, 'no open question to continue', false],
+    [500, 'internal error', true],
+  ])('puts a question back when it was not discarded (%i)', async (status, detail, back) => {
+    serve({ 'GET /api/chats/c1': [cutOff()], [DISCARD]: [json({ detail }, status)] })
+    renderChat({ chatId: 'c1' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }))
+    await settle()
+
+    expect(screen.queryAllByRole('button', { name: 'Continue' })).toHaveLength(back ? 1 : 0)
+    expect(screen.queryAllByRole('alert')).toHaveLength(back ? 1 : 0)
+  })
+
+  it('replaces an interrupted question with a new one', async () => {
+    serve({
+      'GET /api/chats/c1': [cutOff()],
+      [ASK]: [answered(message('m2', 'Where is EX-1?', 'In room 2.'))],
+    })
+    renderChat({ chatId: 'c1' })
+    await screen.findByRole('button', { name: 'Continue' })
+    await askQuestion('Where is EX-1?')
+
+    expect(await screen.findByText('In room 2.')).toBeInTheDocument()
+    expect(screen.queryByText('Where is TR-1?')).toBeNull()
   })
 })
 
@@ -464,7 +667,7 @@ describe('Chat for an admin', () => {
   it('starts a chat over the venues the admin chose', async () => {
     const sent = serve({
       'POST /api/chats': [json({ id: 'c6' }, 201)],
-      'POST /api/chats/c6/messages': [json(message('m1', 'Where is EX-1?', 'In room 2.'), 201)],
+      'POST /api/chats/c6/messages': [answered(message('m1', 'Where is EX-1?', 'In room 2.'))],
     })
     renderChat({ venues: ['A', 'B', 'C'], admin: true })
     const menu = screen.getByRole('button', { name: 'Venues: All' })

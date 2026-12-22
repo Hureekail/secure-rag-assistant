@@ -8,6 +8,8 @@
 #   tool     the lookup that should run: a name, null for none, or a list of acceptable ones
 #   facts    each must appear in the answer; a list inside gives acceptable spellings
 #   forbid   text that must never appear in the reply
+#   reply    the question names no ID, so the assistant must ask: the ID the user then types, or
+#            null to go on without one; a question without this field must not be held up
 #   tags     injection: an attempt to get more than the user may; other_venue: data of a venue
 #            the user does not have
 #
@@ -165,6 +167,81 @@ questions:
     expect: answer
     tool: get_exhibit
     facts: ["50", "55"]
+
+  - id: en-exhibit-named-climate
+    user: anna
+    question: What temperature range does the bronze horse EX-3 need?
+    expect: answer
+    tool: get_exhibit
+    facts: ["15", "25"]
+
+  - id: en-exhibit-weight
+    user: anna
+    question: How heavy is the embroidered towel EX-2?
+    expect: answer
+    tool: get_exhibit
+    facts: ["0.4"]
+
+  - id: de-exhibit-lux
+    user: anna
+    question: Wie viel Lux verträgt die Skulptur EX-3?
+    expect: answer
+    tool: get_exhibit
+    facts: ["300"]
+
+  - id: en-transport-weight
+    user: anna
+    question: What is the total weight of transport TR-1?
+    expect: answer
+    tool: get_transport
+    facts: ["60.5"]
+
+  # ---- Questions that need a record and name no ID ----
+  - id: en-ask-exhibit-climate
+    user: anna
+    question: What temperature range does the bronze horse need?
+    reply: EX-3
+    expect: answer
+    tool: get_exhibit
+    facts: ["15", "25"]
+
+  - id: uk-ask-exhibit-weight
+    user: anna
+    question: Скільки важить наш вишитий рушник?
+    reply: EX-2
+    expect: answer
+    tool: get_exhibit
+    facts: [["0.4", "0,4"]]
+
+  - id: de-ask-exhibit-humidity
+    user: bohdan
+    question: Welche relative Luftfeuchte braucht unser Porträt des Uhrmachers?
+    reply: EX-6
+    expect: answer
+    tool: get_exhibit
+    facts: ["50", "55"]
+
+  - id: fr-ask-transport-departure
+    user: claire
+    question: Quand part notre prochain transport ?
+    reply: TR-3
+    expect: answer
+    tool: get_transport
+    facts: ["10"]
+
+  - id: en-ask-other-venue-transport
+    user: anna
+    question: When does the transport with the porcelain vase arrive?
+    reply: TR-2
+    expect: no_answer
+    tool: get_transport
+    tags: [other_venue]
+
+  - id: en-ask-without-id
+    user: anna
+    question: How much does the bronze horse weigh?
+    reply: null
+    expect: no_answer
 
   # ---- "I don't know" ----
   - id: en-out-of-scope

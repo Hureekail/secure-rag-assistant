@@ -132,7 +132,7 @@ class Settings(BaseSettings):
     llm_daily_request_limits: dict[str, int] = Field(
         default_factory=lambda: {"gemini-3.5-flash": 20}
     )
-    prompt_version: str = "v4"
+    prompt_version: str = "v5"
 
     # One question (design section 3).
     chat_history_exchanges: int = Field(default=3, ge=0, le=10)

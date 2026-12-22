@@ -1,6 +1,7 @@
 """Venue-scoped search over the real index in Postgres, built from the synthetic documents."""
 
 from collections.abc import AsyncIterator
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -200,3 +201,19 @@ async def test_an_index_version_that_is_not_ready_cannot_be_searched(
 
     with pytest.raises(IndexNotReadyError):
         await retriever.search("crates", ("A",))
+
+
+async def test_a_passage_is_current_while_its_version_is_indexed_for_the_venue(
+    retriever: Retriever,
+) -> None:
+    passages = await retriever.search("How long may a crate wait in the loading bay?", ("A",))
+    assert passages
+
+    assert await retriever.still_current(passages, ("A",))
+    assert await retriever.still_current([], ("A",))
+    assert not await retriever.still_current(passages, ("B",))
+    assert not await retriever.still_current(passages, ())
+    replaced = replace(passages[0], version=passages[0].version + 1)
+    assert not await retriever.still_current([*passages[1:], replaced], ("A",))
+    withdrawn = replace(passages[0], document_id="DOC-A-WITHDRAWN")
+    assert not await retriever.still_current([withdrawn], ("A",))

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { App } from './App.tsx'
 import { REPORT } from './admin/report.fixture.ts'
+import { answered } from './test/events.ts'
 import { setNarrowScreen } from './test/media.ts'
 
 const SIGNED_IN = {
@@ -222,7 +223,7 @@ describe('App', () => {
     const fetchMock = serve(
       json(SIGNED_IN),
       json({ id: NEW_CHAT, title: null, venues: ['A'] }, 201),
-      json({ ...MESSAGE, id: 'm2' }, 201),
+      answered({ ...MESSAGE, id: 'm2' }),
     )
     render(<App />)
     const box = await screen.findByRole('textbox', { name: 'Your question' })

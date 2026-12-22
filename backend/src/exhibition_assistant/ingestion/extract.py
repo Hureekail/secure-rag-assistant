@@ -17,6 +17,7 @@ assumed to have a white background.
 
 import io
 import re
+import threading
 import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
@@ -33,6 +34,7 @@ from exhibition_assistant.characters import INVISIBLE, is_control
 BlockKind = Literal["title", "heading", "paragraph", "item", "row"]
 HiddenReason = Literal["white", "tiny", "off_page", "invisible", "control_characters"]
 
+_PDFIUM_LOCK = threading.Lock()
 MAX_PAGES = 300
 MIN_VISIBLE_SIZE = 4.0
 # Relative luminance at or above which text is treated as invisible on a white page.
@@ -104,7 +106,8 @@ class _PageText:
 
 def extract_pdf(data: bytes) -> ExtractedDocument:
     """Visible text of a PDF as blocks, plus a report of the hidden text removed."""
-    invisible = _invisible_text_boxes(data)
+    with _PDFIUM_LOCK:
+        invisible = _invisible_text_boxes(data)
     try:
         with pdfplumber.open(io.BytesIO(data)) as pdf:
             if len(pdf.pages) > MAX_PAGES:

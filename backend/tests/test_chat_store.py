@@ -218,3 +218,30 @@ async def test_only_an_answer_of_the_chat_can_be_rated(chat_store: ChatStore) ->
     assert await chat_store.rate(chat.id, uuid4(), "up") == "not_found"
     stored = [*await chat_store.messages(chat.id), *await chat_store.messages(other.id)]
     assert [message.rating for message in stored] == [None, None, None]
+
+
+async def test_a_chat_is_busy_until_its_claim_ends(chat_store: ChatStore) -> None:
+    chat = make_chat()
+    await chat_store.create_chat(chat)
+    until = NOW + timedelta(minutes=3)
+    assert not await chat_store.is_busy(chat.id, NOW)
+
+    await chat_store.claim(chat.id, NOW, until)
+    assert await chat_store.is_busy(chat.id, NOW)
+    assert not await chat_store.is_busy(chat.id, until)
+
+    await chat_store.release(chat.id)
+    assert not await chat_store.is_busy(chat.id, NOW)
+
+
+async def test_saving_the_same_answer_again_changes_nothing(chat_store: ChatStore) -> None:
+    chat = make_chat()
+    await chat_store.create_chat(chat)
+    message = make_message(chat, 1)
+    review = ReviewFlag("DOC-A-HANDLING", 2, "blocked_answer")
+
+    for answer in (message, replace(message, answer="Another answer. [S1]")):
+        await chat_store.save_turn(answer, [sealed("[PHONE_1]")], [review])
+
+    assert await chat_store.messages(chat.id) == [message]
+    assert len((await chat_store.placeholders([chat.id]))[chat.id]) == 1

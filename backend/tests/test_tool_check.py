@@ -12,7 +12,9 @@ from exhibition_assistant.tools.check import (
     RejectionReason,
     ToolRequest,
     check_request,
+    missing_id,
     named_ids,
+    typed_id,
 )
 from exhibition_assistant.tools.registry import (
     GET_EXHIBIT,
@@ -179,3 +181,27 @@ def test_only_an_id_the_conversation_names_is_looked_up() -> None:
 
 def test_an_id_inside_a_longer_one_is_not_named() -> None:
     assert named_ids(["XEX-1, EX-12345678, TR-3a"]) == set()
+
+
+@pytest.mark.parametrize(
+    ("request_", "allowed", "kind"),
+    [
+        (ToolRequest("ask_for_id", '{"kind": "transport"}'), BOTH, "transport"),
+        (ToolRequest("ask_for_id", '{"kind": "transport"}'), ("get_exhibit",), None),
+        (ToolRequest("ask_for_id", '{"kind": "lender"}'), BOTH, None),
+        (ToolRequest("ask_for_id", '{"kind": "exhibit", "text": "Your password?"}'), BOTH, None),
+        (ToolRequest("get_exhibit", '{"kind": "exhibit"}'), BOTH, None),
+    ],
+)
+def test_the_model_chooses_only_which_kind_of_id_is_missing(
+    request_: ToolRequest, allowed: tuple[str, ...], kind: str | None
+) -> None:
+    assert missing_id(request_, allowed) == kind
+
+
+@pytest.mark.parametrize(
+    ("text", "record_id"),
+    [("EX-12", "EX-12"), (" ex-12\n", "EX-12"), ("TR-12", None), ("EX-12 ?", None), ("12", None)],
+)
+def test_a_typed_id_is_checked_like_one_from_the_model(text: str, record_id: str | None) -> None:
+    assert typed_id("exhibit", text) == record_id

@@ -12,6 +12,7 @@ import pytest
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from exhibition_assistant.auth.service import Session
+from exhibition_assistant.llm.calls import note_model_call, recording_model_calls
 from exhibition_assistant.llm.model import (
     Completion,
     Message,
@@ -36,8 +37,8 @@ from exhibition_assistant.workflow.assistant import (
     ChatBusyError,
     ChatNotFoundError,
     ChatVenuesChangedError,
-    Limits,
 )
+from exhibition_assistant.workflow.graph.context import Limits
 from exhibition_assistant.workflow.metrics import QuestionMetrics
 from exhibition_assistant.workflow.store import ReviewFlag
 from tests.fakes import (
@@ -134,7 +135,7 @@ async def test_a_question_is_answered_from_the_users_venues_and_stored_masked(
     assert store.stored == [message]
     assert store.reviews == []
     assert store.busy == {}
-    assert (message.provider, message.prompt_version) == ("simulated", "v4")
+    assert (message.provider, message.prompt_version) == ("simulated", "v5")
     assert message.models == {"tool_choice": "simulated-tool-choice", "answer": "simulated-answer"}
     assert (message.tool, message.tool_requests, message.tool_rejections) == (None, 0, 0)
     assert message.input_tokens > 0
@@ -259,8 +260,14 @@ class FallbackAnswers(SimulatedModel):
         *,
         tools: Sequence[Mapping[str, Any]] = (),
     ) -> Completion:
-        completion = await super().complete(purpose, messages, tools=tools)
-        return replace(completion, model="fallback-answer") if purpose == "answer" else completion
+        if purpose != "answer":
+            return await super().complete(purpose, messages, tools=tools)
+        with recording_model_calls() as calls:
+            completion = await super().complete(purpose, messages, tools=tools)
+        (call,) = calls
+        note_model_call(replace(call, outcome="unavailable", input_tokens=0, output_tokens=0))
+        note_model_call(replace(call, model="fallback-answer", fallback=True))
+        return replace(completion, model="fallback-answer")
 
 
 async def test_a_message_names_the_model_that_wrote_its_answer(
@@ -678,7 +685,7 @@ async def test_each_question_leaves_metrics_with_step_times_and_model_calls(
         message.input_tokens,
         message.output_tokens,
     )
-    assert saved.prompt_version == "v4"
+    assert saved.prompt_version == "v5"
     assert (saved.support, saved.weak_support) == (None, False)  # no scorer given
     # Counts and durations only: nothing of the question, its values or the user.
     assert PHONE_NUMBER not in repr(saved)
@@ -729,8 +736,9 @@ async def test_a_question_without_a_reply_still_leaves_metrics(clock: Clock) -> 
     assert [call.purpose for call in first.calls] == ["tool_choice"]
     assert "answer" in first.steps_ms  # the time spent waiting counts
     assert (second.outcome, second.reason) == ("failed", "index_not_ready")
-    assert set(second.steps_ms) == {"clean", "search"}
-    assert second.calls == ()
+    # Tool choice runs beside the search, so it may have started; nothing after them has.
+    assert {"clean", "search"} <= set(second.steps_ms) <= {"clean", "search", "tool_choice"}
+    assert all(call.purpose == "tool_choice" for call in second.calls)
 
 
 async def test_a_failing_metrics_store_costs_no_answer(

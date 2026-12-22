@@ -1,7 +1,8 @@
 """Application factory. Run with ``uvicorn exhibition_assistant.main:create_app --factory``."""
 
+import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 
 from fastapi import FastAPI
 
@@ -14,6 +15,7 @@ from exhibition_assistant.observability.logging import configure_logging
 from exhibition_assistant.observability.request_context import RequestContextMiddleware
 from exhibition_assistant.observability.telemetry import configure_telemetry
 from exhibition_assistant.services import Services, build_services
+from exhibition_assistant.shutdown import on_stop_signal
 
 
 def create_app(settings: Settings | None = None, *, services: Services | None = None) -> FastAPI:
@@ -30,14 +32,12 @@ def create_app(settings: Settings | None = None, *, services: Services | None = 
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        opened = build_services(settings) if services is None else nullcontext(services)
         try:
-            if services is not None:
-                app.state.services = services
-                yield
-                return
-            async with build_services(settings) as built:
-                app.state.services = built
-                yield
+            # Leaving the task group waits for questions whose browser has gone.
+            async with opened as app.state.services, asyncio.TaskGroup() as app.state.questions:
+                with on_stop_signal(app.state.services.assistant.stop):
+                    yield
         finally:
             # Sends what is still queued; the export never holds up a request before this.
             if telemetry is not None:
