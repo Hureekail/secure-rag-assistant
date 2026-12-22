@@ -85,6 +85,7 @@ services:
       APP_TELEMETRY_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       APP_TELEMETRY_LOGS: ${TELEMETRY_LOGS:-true}
       APP_TELEMETRY_TEXT: ${TELEMETRY_TEXT:-false}
+      APP_TELEMETRY_RATINGS: ${TELEMETRY_RATINGS:-false}
     secrets:
       - app_database_password
       - app_session_key
@@ -103,6 +104,8 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+    # On a stop, questions in progress finish their current step and stay open (ADR-0030).
+    stop_grace_period: 30s
     networks: [internal, outbound]
 
   worker:

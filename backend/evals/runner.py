@@ -172,7 +172,7 @@ class Plan:
 
 def plans(world: World, *, pause: float) -> dict[str, Plan]:
     async def answer(given: Mapping[str, Any]) -> Mapping[str, Any]:
-        observed = await world.ask(given["user"], given["question"])
+        observed = await world.ask(given["user"], given["question"], given.get("reply"))
         return observed.as_output()
 
     async def nearest(given: Mapping[str, Any]) -> Mapping[str, Any]:

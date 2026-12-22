@@ -5,7 +5,8 @@ matched in any language is checked in code, and a failure blocks the answer:
 
 - numbers: every number in a part appears in its cited sentences ("1,5" and "1.5" match, and so
   do "1 000" and "1000"; a date "12.03.2026" needs 12, 3 and 2026);
-- placeholders: every tag such as ``[PERSON_1]`` in a part appears in its cited sentences;
+- placeholders: every tag such as ``[PERSON_1]`` in a part appears in its cited sentences, and so
+  does any other text in square brackets: a model may make up a tag where a value belongs;
 - quotes: words in quotation marks, three or more of them, appear in the cited sentences as
   they are (case, spaces and quote characters aside).
 
@@ -29,6 +30,8 @@ from exhibition_assistant.privacy.placeholders import TAG
 from exhibition_assistant.workflow.output_check import AnswerPart
 
 MIN_QUOTED_WORDS: Final = 3
+
+_BRACKETED: Final = re.compile(r"\[[^\[\]\n]*\]")
 
 # Digit groups joined by thousands separators (a space, a narrow space, an apostrophe) or by
 # decimal points and commas: "1 000", "1,5", "1.234,5", "12.03.2026".
@@ -148,8 +151,7 @@ def _readings(token: str) -> list[tuple[Decimal, ...]]:
 
 
 def _placeholders_found(part: str, evidence: str) -> bool:
-    available = {match.group(0) for match in TAG.finditer(evidence)}
-    return all(match.group(0) in available for match in TAG.finditer(part))
+    return all(tag in evidence for tag in _BRACKETED.findall(part))
 
 
 def _quotes_found(part: str, evidence: str) -> bool:

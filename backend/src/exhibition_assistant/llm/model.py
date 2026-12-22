@@ -7,8 +7,10 @@ check before anyone sees it.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import field
 from typing import Any, Literal, Protocol, get_args
+
+from pydantic.dataclasses import dataclass
 
 Purpose = Literal["tool_choice", "answer"]
 Role = Literal["system", "user", "assistant", "tool"]

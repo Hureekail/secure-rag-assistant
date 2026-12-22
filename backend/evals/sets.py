@@ -55,9 +55,14 @@ def _answers(venues: Mapping[str, tuple[str, ...]]) -> list[EvalItem]:
     return [
         EvalItem(
             id=f"answers:{question['id']}",
-            input={"user": question["user"], "question": question["question"]},
+            input={
+                "user": question["user"],
+                "question": question["question"],
+                **({"reply": question["reply"]} if "reply" in question else {}),
+            },
             expected={
                 "expect": question["expect"],
+                "asks": "reply" in question,
                 "sources": question.get("sources", []),
                 "tool": question.get("tool"),
                 "facts": question.get("facts", []),

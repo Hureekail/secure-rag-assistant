@@ -15,7 +15,7 @@ from exhibition_assistant.ingestion.healthcheck import MAX_AGE_SECONDS, heartbea
 from exhibition_assistant.ingestion.worker import idle, run_cycles, run_worker
 from tests import documents
 from tests.fakes import Clock, make_settings
-from tests.search_fakes import FakeDocumentSource, FakeProcessor, MemoryIndexStore, make_syncer
+from tests.search_fakes import FakeDocumentSource, FakeSteps, MemoryIndexStore, make_ingestion
 
 pytestmark = pytest.mark.anyio
 
@@ -27,7 +27,7 @@ async def run_until(
     stop = asyncio.Event()
     task = asyncio.create_task(
         run_cycles(
-            make_syncer(source, store, FakeProcessor(), clock),
+            make_ingestion(source, store, FakeSteps(), clock),
             interval=0.01,
             heartbeat=heartbeat,
             stop=stop,

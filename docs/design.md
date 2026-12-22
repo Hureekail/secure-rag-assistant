@@ -338,3 +338,13 @@ never widen them, and uses the chat's venues for search, lookups and metrics. "M
 a user's own questions, "I don't know" rate, answer times and tokens, counted from that user's
 stored chats, so the metrics tables still hold no user.
 [ADR-0023](adr/0023-chat-history-venue-choice-and-own-stats.md)
+
+### 10.15 A question without an ID asks for it
+
+Staff say "the bronze horse", but the lookups take only IDs, and an ID the model makes up is
+refused. Such a question now waits while the page asks which record is meant. Code words that
+question and checks the typed ID like any other; the model only says which kind of record is
+missing. Questions and indexing run on LangGraph, which keeps a question's sealed steps, so one
+that waits or was cut off continues after a restart, and the page shows each step as it runs. The
+workflow stays fixed: code draws every edge.
+[ADR-0030](adr/0030-langgraph-question-workflow.md)

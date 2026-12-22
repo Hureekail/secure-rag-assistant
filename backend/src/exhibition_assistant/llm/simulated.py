@@ -2,7 +2,8 @@
 
 Unit tests, CI, the smoke test and keyless demos run on these models; nothing leaves the
 machine. ``SimulatedModel`` behaves like a careful model: it looks up the ID the question names
-when a tool for it is offered, and answers from the best-matching source with a citation, or
+when a tool for it is offered, asks for the ID when the question is about one record without
+naming it, and answers from the best-matching source with a citation, or
 with NO_ANSWER. When sources are cut into numbered sentences (prompt v3), it copies the
 best-matching sentence and cites that sentence. ``FooledModel`` behaves like a model that an
 injected PDF has fooled (design section 6): it asks for tools that do not exist and arguments
@@ -24,6 +25,7 @@ from exhibition_assistant.llm.model import (
     check_tools_allowed,
 )
 from exhibition_assistant.llm.prompting import NO_ANSWER, PromptSource, parse_answer_request
+from exhibition_assistant.tools.registry import ASK_FOR_ID
 
 _RECORD_ID: Final = re.compile(r"\b(EX|TR)-[0-9]{1,6}\b")
 _WORD: Final = re.compile(r"[^\W\d_]{4,}")
@@ -38,6 +40,10 @@ _STOP_WORDS: Final = frozenset(
 )  # fmt: skip
 _MIN_SHARED_WORDS: Final = 2
 _MAX_QUOTE_CHARS: Final = 280
+# One certain record, not a kind of object: "the bronze horse exhibit", "our next transport".
+_ONE_RECORD: Final = re.compile(
+    r"\b(?:the|this|our)\s+(?:\w+\s+){0,3}(exhibit|painting|transport)\b", re.IGNORECASE
+)
 _TOOL_FOR_PREFIX: Final = {"EX": "get_exhibit", "TR": "get_transport"}
 
 
@@ -103,6 +109,11 @@ class SimulatedModel:
             if tool in offered:
                 arguments = json.dumps({"id": match.group(0)})
                 return "", (ToolCall(id="call_1", name=tool, arguments=arguments),)
+        named = _ONE_RECORD.search(question)
+        if ASK_FOR_ID in offered and named and not _RECORD_ID.search(question):
+            kind = "transport" if named.group(1).lower() == "transport" else "exhibit"
+            arguments = json.dumps({"kind": kind})
+            return "", (ToolCall(id="call_1", name=ASK_FOR_ID, arguments=arguments),)
         return "NONE", ()
 
     def _answer(self, messages: Sequence[Message]) -> str:

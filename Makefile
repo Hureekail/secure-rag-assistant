@@ -38,8 +38,9 @@ eval: ## Eval sets with the real model, to Langfuse if keyed (ADR-0027); ARGS="-
 documents: ## Render the synthetic PDFs into data/documents, to look at them
 	cd mock-systems && uv run python -m mock_systems.pdfgen --out ../data/documents
 
-up: secrets ## Build and start the stack, wait until healthy
+up: secrets ## Build and start the stack, wait until healthy; drops replaced images
 	docker compose up --build --detach --wait --wait-timeout 300
+	@docker image prune --force --filter label=com.docker.compose.project=exhibition-assistant > /dev/null
 
 smoke: ## End-to-end smoke test of the running stack
 	./scripts/smoke-test.sh

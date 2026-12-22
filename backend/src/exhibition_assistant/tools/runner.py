@@ -8,14 +8,20 @@ never hold arguments or results.
 
 import time
 from collections.abc import Awaitable, Callable, Collection
-from dataclasses import dataclass, field
+from dataclasses import field
 from typing import Any, Literal, Protocol
 
 import structlog
+from pydantic.dataclasses import dataclass
 
 from exhibition_assistant.clock import Clock
 from exhibition_assistant.tools.calculations import transport_checks
-from exhibition_assistant.tools.check import Rejection, ToolRequest, check_request
+from exhibition_assistant.tools.check import (
+    Rejection,
+    RejectionReason,
+    ToolRequest,
+    check_request,
+)
 from exhibition_assistant.tools.records import (
     Exhibit,
     FailureOutcome,
@@ -64,6 +70,7 @@ class ToolResult:
     outcome: Outcome
     content: dict[str, Any]  # JSON for the model
     sources: tuple[RecordSource, ...] = ()
+    rejection: RejectionReason | None = None
 
 
 class ExhibitLookup(Protocol):
@@ -120,7 +127,9 @@ class ToolRunner:
         )
         if isinstance(checked, Rejection):
             logger.warning("tool_rejected", tool=checked.tool, reason=checked.reason.value)
-            return ToolResult(checked.tool, "rejected", {"error": checked.message})
+            return ToolResult(
+                checked.tool, "rejected", {"error": checked.message}, rejection=checked.reason
+            )
         name = checked.tool.name
         kind, executor = self._executors[name]
         try:

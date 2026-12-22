@@ -1,5 +1,5 @@
-"""Chat routes: start, list, read and delete chats, ask a question (design section 3), and rate
-an answer (ADR-0024).
+"""Chat routes: start, list, read and delete chats, ask a question (design section 3), continue
+or discard an interrupted one (ADR-0030), and rate an answer (ADR-0024).
 
 Every route needs a signed-in user, and every change also passes the CSRF checks. Responses
 hold the user's own values restored from placeholders, so they are never cached. Answers are
@@ -10,28 +10,36 @@ An answer comes in parts, each with the IDs it cites, and each cited document wi
 sentences cited and their neighbours, in the document's language (ADR-0021).
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Annotated, Any, Final, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from exhibition_assistant.api.admin import VENUE_PATTERN
 from exhibition_assistant.api.dependencies import no_store
+from exhibition_assistant.api.progress import Reply, answer_or_events
 from exhibition_assistant.auth.dependencies import require_csrf, require_session
 from exhibition_assistant.auth.service import Session
 from exhibition_assistant.characters import is_control
 from exhibition_assistant.language import guess_language
 from exhibition_assistant.privacy.placeholders import Placeholder, restore
-from exhibition_assistant.workflow.assistant import Assistant
+from exhibition_assistant.workflow.assistant import (
+    Assistant,
+    InputRequiredError,
+    OnStep,
+    OpenQuestion,
+)
 from exhibition_assistant.workflow.output_check import AnswerPart, answer_parts
 from exhibition_assistant.workflow.store import Chat, Outcome, Rating, StoredMessage
-from exhibition_assistant.workflow.texts import NO_ANSWER_TEXT, pick_language
+from exhibition_assistant.workflow.texts import ASK_ID_TEXT, NO_ANSWER_TEXT, pick_language
 
 QUESTION_MAX_CHARS: Final = 2000
 TITLE_MAX_CHARS: Final = 80
+RECORD_ID_MAX_CHARS: Final = 32
 _ALLOWED_CONTROLS: Final = frozenset("\n\t")
 
 
@@ -139,9 +147,32 @@ class ChatList(BaseModel):
     items: list[ChatOut]
 
 
+class OpenQuestionOut(BaseModel):
+    id: UUID
+    question: str
+    asks: str | None = Field(
+        description="What to ask the user: the question waits for a record's ID. Null if it was"
+        " interrupted"
+    )
+
+
+class IdReplyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    record_id: str | None = Field(max_length=RECORD_ID_MAX_CHARS)
+
+
 class ChatDetail(BaseModel):
     chat: ChatOut
     messages: list[MessageOut]
+    open_question: OpenQuestionOut | None = Field(
+        description="A question that waits for its user, or was cut off by a restart"
+    )
+
+
+WAITING: Final[dict[int | str, dict[str, Any]]] = {
+    status.HTTP_202_ACCEPTED: {"model": OpenQuestionOut, "description": "Waits for its user"}
+}
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_csrf)])
@@ -165,9 +196,11 @@ async def read_chat(
     chat, messages, placeholders = await assistant.chat(session, chat_id)
     language = pick_language(request.headers.get("accept-language"))
     title = messages[0].question if messages else None
+    waiting = await assistant.open_question(session, chat_id)
     return ChatDetail(
         chat=_chat_view(chat, placeholders, title=title),
         messages=[_message_view(message, placeholders, language) for message in messages],
+        open_question=_open_view(waiting, language) if waiting is not None else None,
     )
 
 
@@ -181,6 +214,8 @@ async def delete_chat(chat_id: UUID, session: SignedIn, assistant: AssistantServ
 @router.post(
     "/{chat_id}/messages",
     status_code=status.HTTP_201_CREATED,
+    response_model=MessageOut,
+    responses=WAITING,
     dependencies=[Depends(require_csrf)],
 )
 async def ask(
@@ -189,10 +224,48 @@ async def ask(
     request: Request,
     session: SignedIn,
     assistant: AssistantService,
-) -> MessageOut:
-    message, placeholders = await assistant.ask(session, chat_id, body.question)
-    language = pick_language(request.headers.get("accept-language"))
-    return _message_view(message, placeholders, language)
+) -> Any:
+    """The answer, or 202 and what to ask the user. With ``Accept: text/event-stream``, the steps
+    as they start, then the same."""
+    return await _answer(
+        request, lambda on_step: assistant.ask(session, chat_id, body.question, on_step)
+    )
+
+
+@router.post(
+    "/{chat_id}/runs/{run_id}/resume",
+    status_code=status.HTTP_201_CREATED,
+    response_model=MessageOut,
+    responses=WAITING,
+    dependencies=[Depends(require_csrf)],
+)
+async def resume_question(  # noqa: PLR0913 - the path, the body and the services
+    *,
+    chat_id: UUID,
+    run_id: UUID,
+    request: Request,
+    session: SignedIn,
+    assistant: AssistantService,
+    body: IdReplyIn | None = None,
+) -> Any:
+    """Continue an open question after its last finished step (ADR-0030), answered like a new
+    one. A question that waits for an ID goes on with the one in the body, or without one."""
+    record_id = body.record_id if body is not None else None
+    return await _answer(
+        request,
+        lambda on_step: assistant.resume(session, chat_id, run_id, on_step, record_id=record_id),
+    )
+
+
+@router.delete(
+    "/{chat_id}/runs/{run_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf)],
+)
+async def discard_question(
+    chat_id: UUID, run_id: UUID, session: SignedIn, assistant: AssistantService
+) -> None:
+    await assistant.discard(session, chat_id, run_id)
 
 
 @router.put(
@@ -209,6 +282,36 @@ async def rate_answer(
 ) -> None:
     """Thumbs up or down on an answer of the user's chat, or take it back (ADR-0024)."""
     await assistant.rate(session, chat_id, message_id, body.rating)
+
+
+async def _answer(
+    request: Request,
+    answering: Callable[[OnStep], Awaitable[tuple[StoredMessage, list[Placeholder]]]],
+) -> BaseModel | Response:
+    language = pick_language(request.headers.get("accept-language"))
+
+    async def reply(on_step: OnStep) -> Reply:
+        try:
+            message, placeholders = await answering(on_step)
+        except InputRequiredError as waiting:
+            return Reply("input_required", _open_view(waiting.question, language))
+        return Reply("message", _message_view(message, placeholders, language))
+
+    answer = await answer_or_events(request, reply)
+    if isinstance(answer, Response):
+        return answer
+    if answer.event == "input_required":
+        return JSONResponse(answer.body.model_dump(mode="json"), status.HTTP_202_ACCEPTED)
+    return answer.body
+
+
+def _open_view(waiting: OpenQuestion, browser_language: str) -> OpenQuestionOut:
+    language = guess_language(waiting.question) or browser_language
+    return OpenQuestionOut(
+        id=waiting.id,
+        question=restore(waiting.question, waiting.placeholders),
+        asks=ASK_ID_TEXT[waiting.missing][language] if waiting.missing is not None else None,
+    )
 
 
 def _chat_view(

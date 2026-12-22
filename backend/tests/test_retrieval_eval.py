@@ -3,15 +3,16 @@
 from pathlib import Path
 from typing import Any
 
+import anyio
 import pytest
 import yaml
 
 from exhibition_assistant.embedding import OnnxEmbedder
 from exhibition_assistant.ingestion.pipeline import IndexedDocument, Pipeline
-from exhibition_assistant.ingestion.sync import plan_sync
 from exhibition_assistant.privacy.masking import Masker
 from tests import documents
-from tests.fakes import document_vault, make_settings
+from tests.fakes import document_vault
+from tests.search_fakes import index_synthetic_documents
 
 EVALS = Path(__file__).resolve().parents[2] / "evals"
 TOP = 3
@@ -24,22 +25,8 @@ def _load(path: Path) -> Any:
 @pytest.fixture(scope="module")
 def corpus(masker: Masker, embedding_model: OnnxEmbedder) -> list[IndexedDocument]:
     """What the worker indexes from the synthetic store, with the real models."""
-    settings = make_settings()
-    plan = plan_sync(
-        documents.listed_versions(),
-        {},
-        {},
-        indexed_types=settings.indexed_document_types,
-        secret_types=settings.secret_document_types,
-    )
     pipeline = Pipeline(masker=masker, embedder=embedding_model, vault=document_vault())
-    return [
-        pipeline.process(
-            documents.source(item.document_id, item.version),
-            documents.pdf_bytes(item.document_id, item.version),
-        )
-        for item in plan.index
-    ]
+    return anyio.run(index_synthetic_documents, pipeline)
 
 
 def nearest_documents(

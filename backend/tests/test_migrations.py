@@ -196,6 +196,36 @@ def test_the_ratings_migration_adds_a_checked_rating_to_answers_and_removes_it(
     assert ("created_at",) in columns
 
 
+def _graph_tables(settings: Settings) -> set[object]:
+    rows = _query(
+        settings, "SELECT table_name FROM information_schema.tables WHERE table_schema = 'graph'"
+    )
+    return {name for (name,) in rows}
+
+
+def test_the_checkpoints_migration_adds_and_removes_its_schema(
+    fresh_database: Settings,
+) -> None:
+    migrate.upgrade(fresh_database)
+    assert _graph_tables(fresh_database) == {
+        "checkpoints",
+        "checkpoint_blobs",
+        "checkpoint_writes",
+        "checkpoint_migrations",
+    }
+
+    migrate.downgrade(fresh_database, "0007")
+
+    assert _graph_tables(fresh_database) == set()
+    assert (
+        _query(
+            fresh_database,
+            "SELECT proname FROM pg_proc WHERE proname = 'delete_chat_checkpoints'",
+        )
+        == []
+    )
+
+
 def test_stored_chat_rows_are_checked_by_the_database(fresh_database: Settings) -> None:
     migrate.upgrade(fresh_database, "0003")
     chat = uuid4()

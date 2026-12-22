@@ -28,15 +28,21 @@ import { MenuButton } from '../layout/TopBar.tsx'
 import {
   ChatRequestError,
   QUESTION_MAX_CHARS,
+  RECORD_ID_MAX_CHARS,
+  CUT_OFF,
   ask,
+  discard,
   documentHref,
   openChat,
   rateAnswer,
+  resume,
   startChat,
   type AnswerPart,
   type DocumentSource,
   type LookupSource,
   type Message,
+  type OnStep,
+  type OpenQuestion,
   type Rating,
   type Source,
 } from './api.ts'
@@ -48,7 +54,14 @@ import {
   type CitedSource,
   type ExcerptItem,
 } from './excerpts.ts'
-import { languageName, lookupNote, systemName, toolName, venueNames } from './labels.ts'
+import {
+  languageName,
+  lookupNote,
+  stepLabel,
+  systemName,
+  toolName,
+  venueNames,
+} from './labels.ts'
 
 type Problem =
   | 'load-failed'
@@ -59,6 +72,10 @@ type Problem =
   | 'too-much-personal-data'
   | 'venues-changed'
   | 'chat-gone'
+  | 'interrupted'
+  | 'question-closed'
+  | 'question-outdated'
+  | 'wrong-id'
   | 'failed'
 
 const PROBLEMS: Record<Problem, string> = {
@@ -70,8 +87,18 @@ const PROBLEMS: Record<Problem, string> = {
   'too-much-personal-data': 'This chat holds too much personal data. Please start a new chat.',
   'venues-changed': 'This chat used venues you no longer have. Please start a new chat.',
   'chat-gone': 'This chat is no longer available. Please start a new chat.',
+  interrupted: 'The answer was interrupted. Load the chat again to see where it stands.',
+  'question-closed': 'This question was already continued or discarded. Please load the chat again.',
+  'question-outdated': 'This question can no longer be continued. Please ask it again.',
+  'wrong-id': 'This is not an ID of the kind asked for. Please check it.',
   failed: 'Something went wrong. Please try again.',
 }
+
+const NEEDS_RELOAD: ReadonlySet<Problem> = new Set([
+  'load-failed',
+  'interrupted',
+  'question-closed',
+])
 
 const NEEDS_NEW_CHAT: ReadonlySet<Problem> = new Set([
   'too-much-personal-data',
@@ -88,20 +115,26 @@ function problemOf(error: unknown): Problem | 'session-changed' {
   }
   switch (error.status) {
     case 0:
-      return 'unreachable'
+      return error.detail === CUT_OFF ? 'interrupted' : 'unreachable'
     case 401:
     case 403: // the session's CSRF token: the user signed in again in another tab
       return 'session-changed'
     case 404:
-      return 'chat-gone'
+      return error.detail.includes('open question') ? 'question-closed' : 'chat-gone'
     case 409:
-      return error.detail.includes('venues') ? 'venues-changed' : 'busy'
+      if (error.detail.includes('venues')) {
+        return 'venues-changed'
+      }
+      return error.detail.includes('continued') ? 'question-outdated' : 'busy'
     case 422:
+      if (error.detail.includes('record ID')) {
+        return 'wrong-id'
+      }
       return error.detail.includes('personal data') ? 'too-much-personal-data' : 'not-accepted'
     case 502:
     case 503:
     case 504:
-      return 'unavailable'
+      return error.detail.includes('restarting') ? 'interrupted' : 'unavailable'
     default:
       return 'failed'
   }
@@ -110,6 +143,8 @@ function problemOf(error: unknown): Problem | 'session-changed' {
 interface Pending {
   readonly question: string
   readonly since: number
+  /** The step the back end last reported; null before the first. */
+  readonly step: string | null
 }
 
 interface ChatProps {
@@ -144,11 +179,12 @@ export function Chat({
   onStartOver,
 }: ChatProps) {
   const { narrow, newChat } = useShell()
-  const [opened] = useState(chatId)
+  const [opened, setOpened] = useState(chatId)
   const [id, setId] = useState<string | null>(chatId)
   const [chatVenues, setChatVenues] = useState<readonly string[] | null>(null)
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(venues))
   const [messages, setMessages] = useState<readonly Message[]>([])
+  const [openQuestion, setOpenQuestion] = useState<OpenQuestion | null>(null)
   const [loading, setLoading] = useState(chatId !== null)
   const [reload, setReload] = useState(0)
   const [draft, setDraft] = useState(initialDraft)
@@ -156,6 +192,7 @@ export function Chat({
   const [now, setNow] = useState(0)
   const [problem, setProblem] = useState<Problem | null>(null)
   const end = useRef<HTMLDivElement>(null)
+  const box = useRef<HTMLTextAreaElement>(null)
   const shown = useRef(true)
 
   useEffect(() => {
@@ -175,6 +212,10 @@ export function Chat({
         if (!controller.signal.aborted) {
           setChatVenues(chat.venues)
           setMessages(chat.messages)
+          setOpenQuestion(chat.openQuestion)
+          // A question sent before the chat was loaded again is no draft once it is in the chat.
+          const last = (chat.openQuestion ?? chat.messages.at(-1))?.question
+          setDraft((before) => (before === last ? '' : before))
           setLoading(false)
         }
       },
@@ -209,28 +250,44 @@ export function Chat({
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'nearest' })
-  }, [messages, pending])
+  }, [messages, pending, openQuestion])
 
   // Only a new chat chooses its venues, and only an admin with more than one (ADR-0023).
   const choosing = canChooseVenues && id === null && venues.length > 1
   const picked = venues.filter((venue) => chosen.has(venue))
 
-  async function send(question: string) {
-    setPending({ question, since: Date.now() })
+  async function startedChat(): Promise<string> {
+    if (id !== null) {
+      return id
+    }
+    const started = await startChat(csrfToken, choosing ? picked : undefined)
+    setId(started)
+    setChatVenues(choosing ? picked : venues)
+    if (shown.current) {
+      onChatSaved(started)
+    }
+    return started
+  }
+
+  /** Shows a question while ``answering`` gets its answer, whether new or continued. */
+  async function follow(
+    question: string,
+    answering: (chat: string, onStep: OnStep) => Promise<Message | OpenQuestion>,
+  ) {
+    setPending({ question, since: Date.now(), step: null })
+    setOpenQuestion(null) // a new question replaces an interrupted one
     setProblem(null)
     setDraft('')
     try {
-      let current = id
-      if (current === null) {
-        current = await startChat(csrfToken, choosing ? picked : undefined)
-        setId(current)
-        setChatVenues(choosing ? picked : venues)
-        if (shown.current) {
-          onChatSaved(current)
-        }
+      const current = await startedChat()
+      const reply = await answering(current, (step) => {
+        setPending((before) => before && { ...before, step })
+      })
+      if ('asks' in reply) {
+        setOpenQuestion(reply)
+        return
       }
-      const message = await ask(current, question, csrfToken)
-      setMessages((before) => [...before, message])
+      setMessages((before) => [...before, reply])
       if (shown.current) {
         onChatSaved(current)
       }
@@ -243,7 +300,11 @@ export function Chat({
         return
       }
       setProblem(found)
-      setDraft(question) // the question stays, so it can be sent again
+      if (found === 'wrong-id') {
+        setOpenQuestion(openQuestion) // it still waits
+      } else {
+        setDraft(question) // the question stays, so it can be sent again
+      }
     } finally {
       setPending(null)
     }
@@ -253,7 +314,32 @@ export function Chat({
     event?.preventDefault()
     const question = draft.trim()
     if (question !== '' && pending === null && (!choosing || picked.length > 0)) {
-      void send(question)
+      void follow(question, (chat, onStep) => ask(chat, question, csrfToken, onStep))
+    }
+  }
+
+  function goOn(question: OpenQuestion, recordId: string | null) {
+    void follow(question.question, (chat, onStep) =>
+      resume(chat, question.id, recordId, csrfToken, onStep),
+    )
+  }
+
+  async function giveUp(question: OpenQuestion) {
+    setOpenQuestion(null)
+    setProblem(null)
+    box.current?.focus()
+    try {
+      if (id !== null) {
+        await discard(id, question.id, csrfToken)
+      }
+    } catch (error) {
+      const found = problemOf(error)
+      if (found === 'session-changed') {
+        sessionChanged()
+      } else if (found !== 'question-closed') {
+        setOpenQuestion(question)
+        setProblem(found)
+      }
     }
   }
 
@@ -277,6 +363,7 @@ export function Chat({
   function loadAgain() {
     setProblem(null)
     setLoading(true)
+    setOpened(id)
     setReload((count) => count + 1)
   }
 
@@ -295,7 +382,10 @@ export function Chat({
   const seconds = pending === null ? 0 : Math.max(0, Math.floor((now - pending.since) / 1000))
   const noVenueChosen = choosing && picked.length === 0
   const title =
-    messages[0]?.question ?? pending?.question ?? (opened === null ? 'New chat' : 'Chat')
+    messages[0]?.question ??
+    pending?.question ??
+    openQuestion?.question ??
+    (opened === null ? 'New chat' : 'Chat')
   const searched = chatVenues ?? (opened === null ? venues : null)
 
   return (
@@ -330,7 +420,7 @@ export function Chat({
             <p className="app__muted">Loading the chat…</p>
           ) : (
             <div role="log" aria-label="Conversation">
-              {messages.length === 0 && pending === null && problem === null && (
+              {messages.length === 0 && !pending && !openQuestion && !problem && (
                 <div className="chat__intro">
                   <span className="brand-mark brand-mark--large" aria-hidden="true">
                     <Landmark size={22} />
@@ -360,9 +450,50 @@ export function Chat({
                     <p className="bubble">{pending.question}</p>
                     <Reply>
                       <p className="reply__waiting">
-                        <span role="status">Answering…</span>{' '}
+                        <span role="status">{stepLabel(pending.step)}</span>{' '}
                         <span aria-hidden="true">{seconds} s</span>
                       </p>
+                    </Reply>
+                  </li>
+                )}
+                {openQuestion !== null && (
+                  <li className="message">
+                    <p className="bubble">{openQuestion.question}</p>
+                    <Reply>
+                      {openQuestion.asks === null ? (
+                        <>
+                          <p className="reply__text reply__text--none">
+                            This question was interrupted before it was answered.
+                          </p>
+                          <div className="reply__choices">
+                            <button
+                              type="button"
+                              className="button button--small"
+                              onClick={() => {
+                                goOn(openQuestion, null)
+                              }}
+                            >
+                              Continue
+                            </button>
+                            <button
+                              type="button"
+                              className="button button--secondary button--small"
+                              onClick={() => {
+                                void giveUp(openQuestion)
+                              }}
+                            >
+                              Discard
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <IdForm
+                          asks={openQuestion.asks}
+                          onReply={(recordId) => {
+                            goOn(openQuestion, recordId)
+                          }}
+                        />
+                      )}
                     </Reply>
                   </li>
                 )}
@@ -373,13 +504,13 @@ export function Chat({
             <div className="app__alert" role="alert">
               <CircleExclamationPoint size={16} aria-hidden />
               <p>{PROBLEMS[problem]}</p>
-              {problem === 'load-failed' && (
+              {NEEDS_RELOAD.has(problem) && (
                 <button
                   type="button"
                   className="button button--secondary button--small"
                   onClick={loadAgain}
                 >
-                  Try again
+                  {problem === 'load-failed' ? 'Try again' : 'Load again'}
                 </button>
               )}
               {NEEDS_NEW_CHAT.has(problem) && (
@@ -405,6 +536,7 @@ export function Chat({
               Your question
             </label>
             <textarea
+              ref={box}
               id="question"
               className="composer__input"
               rows={narrow ? 1 : 2}
@@ -583,6 +715,65 @@ function Reply({ children }: { readonly children: ReactNode }) {
       </div>
       <div className="reply__body">{children}</div>
     </div>
+  )
+}
+
+/** Asks for the ID of the record a question is about; the back end checks what is typed. */
+function IdForm({
+  asks,
+  onReply,
+}: {
+  readonly asks: string
+  readonly onReply: (recordId: string | null) => void
+}) {
+  const [recordId, setRecordId] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  const textId = useId()
+
+  useEffect(() => {
+    input.current?.focus()
+  }, [])
+
+  return (
+    <>
+      <p id={textId} className="reply__text">
+        {asks}
+      </p>
+      <form
+        className="reply__choices"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (recordId.trim() !== '') {
+            onReply(recordId)
+          }
+        }}
+      >
+        <input
+          ref={input}
+          className="reply__id"
+          aria-label="Record ID"
+          aria-describedby={textId}
+          autoComplete="off"
+          maxLength={RECORD_ID_MAX_CHARS}
+          value={recordId}
+          onChange={(event) => {
+            setRecordId(event.target.value)
+          }}
+        />
+        <button type="submit" className="button button--small">
+          Send ID
+        </button>
+        <button
+          type="button"
+          className="button button--secondary button--small"
+          onClick={() => {
+            onReply(null)
+          }}
+        >
+          Go on without it
+        </button>
+      </form>
+    </>
   )
 }
 

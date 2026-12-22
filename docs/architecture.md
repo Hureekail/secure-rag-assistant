@@ -111,7 +111,11 @@ sequenceDiagram
     I-->>A: topic chunks, with their values sealed
     A->>A: document tags to chat placeholders (values stay here)
     A->>S: cleaned question, history, allowed tools
-    S-->>A: tool request, or none
+    S-->>A: tool request, "which record?", or none
+    opt the question names no ID
+        A-->>U: which exhibit or transport?
+        U->>A: its ID, or go on without it
+    end
     A->>A: ③ code check (exists, read-only, allowed, arguments)
     A->>T: ④ fixed query, venue from the session
     T-->>A: record
@@ -123,7 +127,7 @@ sequenceDiagram
     W-->>U: each part with its source excerpt and a link to the page
 ```
 
-A rejected tool request (step 9) goes back to the small model as an error, at most twice; it is
+A rejected tool request goes back to the small model as an error, at most twice; it is
 logged, counted, and the documents in the conversation are flagged for review.
 
 ## Ingestion (M3)
@@ -162,11 +166,43 @@ the index:
    stored in the worker's index version with the sealed values, one transaction per document
    ([ADR-0013](adr/0013-e5-small-int8-and-index-versions.md)).
 
+The steps are nodes of two LangGraph graphs in `ingestion/graph.py`
+([ADR-0030](adr/0030-langgraph-question-workflow.md)). A cycle starts one branch per new or changed
+document, at most four at a time:
+
+```mermaid
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	list_versions(list_versions)
+	restrict(restrict)
+	index_document(index_document)
+	mark_ready(mark_ready)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> list_versions;
+	index_document --> mark_ready;
+	list_versions --> restrict;
+	restrict -.-> index_document;
+	restrict -.-> mark_ready;
+	mark_ready --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
+```
+
+`index_document` is a graph of its own that takes one document through the steps above:
+`download`, `extract`, `mask`, `chunk`, `embed`, `save`. A step that raises leads to `reject`, which
+removes the older version. When the store cannot be reached, the document waits for the next cycle
+and the others go on.
+
+The masking models run one document at a time. The graph has no checkpointer, because between
+`extract` and `mask` its state holds unmasked text. On a stop signal the documents
+in progress are finished, and the next cycle indexes the others.
+
 After its first full sync the worker marks its index version ready. A document that fails is
 logged with the reason only and tried again when its file changes, and its older version is
-removed rather than kept. An outage of the store or the SSO postpones the cycle without
-changing anything. The worker touches a heartbeat file while it works and while it waits; its
-health check fails when the file is older than 5 minutes.
+removed rather than kept. An outage of the store or the SSO postpones the cycle.
+The worker touches a heartbeat file after every step and while it waits; its health check fails
+when the file is older than 5 minutes.
 
 ## Search (M3)
 
@@ -208,40 +244,131 @@ inside the API container, and `call` runs one request as the assistant would.
 ## Workflow (M5)
 
 `workflow/` answers one question at a time per chat, as the sequence above shows
-([ADR-0001](adr/0001-fixed-workflow-over-agent.md), [ADR-0016](adr/0016-gemini-free-tier-models.md)):
+([ADR-0001](adr/0001-fixed-workflow-over-agent.md), [ADR-0016](adr/0016-gemini-free-tier-models.md)).
+The steps are the nodes of a LangGraph graph in `workflow/graph/`
+([ADR-0030](adr/0030-langgraph-question-workflow.md)). LangGraph draws this diagram from the code,
+and a test keeps the two in step; a dotted line is a choice made while running:
 
-1. **Clean the question.** Presidio's patterns and the name finders of all four languages run on
+```mermaid
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	clean(clean)
+	search(search)
+	gather(gather)
+	answer(answer)
+	check(check)
+	store(store)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> clean;
+	answer --> check;
+	check --> store;
+	choose_lookup\3a__end__ --> gather;
+	clean --> choose_lookup\3a__start__;
+	clean --> search;
+	gather -.-> answer;
+	gather -.-> store;
+	search --> gather;
+	store --> __end__;
+	subgraph choose_lookup
+	choose_lookup\3a__start__(<p>__start__</p>)
+	choose_lookup\3atool_choice(tool_choice)
+	choose_lookup\3alookup(lookup)
+	choose_lookup\3aask_id(ask_id)
+	choose_lookup\3a__end__(<p>__end__</p>)
+	choose_lookup\3a__start__ --> choose_lookup\3atool_choice;
+	choose_lookup\3aask_id -.-> choose_lookup\3a__end__;
+	choose_lookup\3aask_id -.-> choose_lookup\3alookup;
+	choose_lookup\3alookup -.-> choose_lookup\3a__end__;
+	choose_lookup\3alookup -.-> choose_lookup\3aask_id;
+	choose_lookup\3alookup -.-> choose_lookup\3atool_choice;
+	choose_lookup\3atool_choice -.-> choose_lookup\3a__end__;
+	choose_lookup\3atool_choice -.-> choose_lookup\3aask_id;
+	choose_lookup\3atool_choice -.-> choose_lookup\3alookup;
+	end
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
+```
+
+After the question is cleaned, the PDF search and the lookup branch run side by side; `gather`
+waits for both. If one of them fails, the other is cancelled and the question fails. Nodes pass
+each other a typed state of masked text and sealed values. The raw question, the access token and
+opened values stay in the runtime context, which LangGraph never saves.
+
+**Interrupted questions.** The state is saved after every step, sealed with AES-256-GCM, in the
+Postgres schema `graph`. A chat is one LangGraph thread, which holds the question being answered.
+On a stop signal the API lets each question finish its current step and answers 503; after a restart
+the user can continue it. After a crash that is possible once the chat's claim has run out, at
+most three minutes later. Finished steps are not repeated, so a paid model call is not either. A
+question continues only if all of this holds, otherwise it must be asked again:
+
+- the user owns the chat and still has all its venues;
+- it is less than 24 hours old, and the graph, its state and its prompts have not changed;
+- every document it found is still indexed, in that version and for those venues;
+- its lookup, if it has one, is at most five minutes old and of a tool the user still has.
+
+Saved steps are deleted when the question ends, when it is discarded or replaced by a new one, and
+with their chat. An abandoned question keeps its sealed steps until then. A crash before the
+question is cleaned leaves nothing to continue.
+
+**Questions that wait for an ID.** "What temperature does the bronze horse need?" is about one
+record, but the lookups take only IDs. The tool model then calls `ask_for_id` with the kind of
+record, or makes up an ID that the code check refuses; either way the `ask_id` node pauses the
+graph with LangGraph's `interrupt`. The user reads a fixed text in the language of the question and
+types the ID, or goes on without it. Code checks the format; a wrong one gets 422 and the question
+keeps waiting. The ID is added to the stored question and counts as named by the user. The normal
+code check and venue filter still decide, so an ID of another venue finds nothing. The PDF search is
+not repeated, the time spent waiting is not counted, and the rules above for interrupted questions
+apply.
+
+**Live progress.** With `Accept: text/event-stream`, asking and continuing answer with server-sent
+events instead of JSON. Each node announces its step through LangGraph's `custom` stream:
+
+| Event | Data |
+| --- | --- |
+| `step` | The name of a step as it starts, such as `"search"`; never what it found |
+| `message` | The answer, the same as the JSON answer |
+| `input_required` | The question that waits: its ID, its text and what to ask the user; as JSON, answered with 202 |
+| `error` | `status`, `detail` and `retry_after`, as in the JSON error answers |
+
+The answer is not streamed as it is written, because nobody may see it before the output check. A
+question refused before its first step gets an ordinary error answer. The question runs in a task
+of its own: closing the page does not stop it, and a shutdown waits for it.
+
+
+1. **Clean the question** (`clean`). Presidio's patterns and the name finders of all four languages run on
    every question. When the question's language is clear from its common words, a name that
    its own language's model tags without a proper noun is dropped, so German nouns are not
    taken for names ([ADR-0022](adr/0022-question-language-guess.md)). Each value becomes a numbered
    placeholder, such as `[PHONE_1]`; the same value keeps its placeholder within a chat. The
    real values are sealed with AES-256-GCM, bound to the chat and the placeholder, and stored in
    `chat_placeholders`.
-2. **Search.** Code always searches the PDFs of the user's venues with the cleaned question: five
+2. **Search** (`search`). Code always searches the PDFs of the user's venues with the cleaned question: five
    passages, numbered `S1` to `S5`, each cut into its indexed sentences, `S1.1`, `S1.2` and so
    on, with their pages ([ADR-0021](adr/0021-sentence-citations-and-source-excerpts.md)). Each
    passage brings the sealed values of its tags. The
    server renumbers the tags into the chat's placeholders, so a value already in the chat keeps
    its tag, and the model sees only tags ([ADR-0019](adr/0019-document-values-back-to-readers.md)).
-3. **Tool choice.** If the user may use any tool, the tool model sees the cleaned question, the
-   last three exchanges and the allowed tools. One request runs through the code check of M4; a
+3. **Tool choice and lookup** (`choose_lookup`, a graph of its own). If the user may use any tool, the tool model sees the cleaned question, the
+   last three exchanges, the allowed tools and, if the question names no ID, `ask_for_id`. One request runs through the code check of M4; a
    refused one goes back as an error, at most twice, and flags the retrieved documents for
    review. A lookup result becomes source `T1`.
-4. **Answer.** The answer model gets no tools: only the numbered sources, each in its own block
+4. **Answer** (`answer`). The answer model gets no tools: only the numbered sources, each in its own block
    whose markers are neutralised in source text, with flags such as `instruction_like_text`
    shown. A passage shows one numbered sentence per line. The model ends every sentence of its
    answer with the sentence IDs it rests on, such as `[S1.2]`, or `[T1]` for a lookup, or
-   replies `NO_ANSWER`. Without any source it is not asked.
-5. **Output check.** An answer must be plain text without links, web or e-mail addresses,
+   replies `NO_ANSWER`. Without any source `gather` skips it.
+5. **Output check** (`check`). An answer must be plain text without links, web or e-mail addresses,
    markup or hidden characters, and must cite only sources it was given. The answer is then cut
-   into parts at its citations: every part must cite, and its numbers, placeholders and
-   quotations of three words or more must be in its cited sentences, its lookup result or the
-   question. An answer that cites only a lookup that found nothing is stored as "I don't know"
+   into parts at its citations: every part must cite, and its numbers, placeholders, any
+   other text in square brackets and quotations of three words or more must be in its cited
+   sentences, its lookup result or the question
+   ([ADR-0031](adr/0031-made-up-tags-in-answers.md)). An answer that cites only a lookup that found nothing is stored as "I don't know"
    (ADR-0029). Anything else is stored as blocked, and a suspicious block flags the documents for
    review. Each part that cites sentences is then scored against them with the local embedding
    model; the lowest score is stored, and an answer below `APP_SUPPORT_THRESHOLD` (0.84) is
    marked as weakly supported, not blocked.
-6. **Store and show.** The turn is stored masked: question, answer, cited sources, outcome,
+6. **Store and show** (`store`). The turn is stored masked: question, answer, cited sources, outcome,
    tool counts, models, prompt version, tokens and duration. A cited passage keeps only its
    cited sentences and one neighbour on each side, taken from the index, never from the
    answer. Placeholders are restored only in what the same user reads; a document's values are
@@ -250,8 +377,9 @@ inside the API container, and `call` runs one request as the assistant would.
    question's.
 
 A chat remembers its venues: when the user has lost one of them, its history stays closed. A
-second question while one is being answered is refused (409). Tool choice, lookup and answer
-get 25 seconds together, below the web server's 30-second timeout. A question that runs past
+second question while one is being answered is refused (409). Tool choice, lookup, answer and
+output check get 25 seconds together, below the web server's 30-second timeout; the search and
+saving the answer get 10 seconds each, and one more try after a lost database connection. A question that runs past
 them, an unavailable or rate-limited model, or an index still being built answers 503 with
 `Retry-After`. Logs carry outcomes,
 counts and durations, never questions, answers or source text.
@@ -262,7 +390,9 @@ counts and durations, never questions, answers or source text.
 | `GET /api/chats` | The user's chats with venues they still have, newest first, titled by their first question |
 | `GET /api/chats/{id}` | One chat with its messages |
 | `DELETE /api/chats/{id}` | Deletes a chat, its messages and placeholders (CSRF) |
-| `POST /api/chats/{id}/messages` | Asks a question: at most 2,000 characters of plain text (CSRF) |
+| `POST /api/chats/{id}/messages` | Asks a question: at most 2,000 characters of plain text; answers with JSON or events (CSRF) |
+| `POST /api/chats/{id}/runs/{run_id}/resume` | Continues an open question, which `GET /api/chats/{id}` returns as `open_question`, with `{"record_id": "EX-1"}` if it waits for one, or `null` to go on without; 404 if there is none, 409 if it must be asked again, 422 for a wrong ID; JSON or events (CSRF) |
+| `DELETE /api/chats/{id}/runs/{run_id}` | Discards an open question (CSRF) |
 | `PUT /api/chats/{id}/messages/{message_id}/rating` | Rates an answer `{"rating": "up"}`, `"down"` or `null` to take it back; only answers, else 409 (CSRF) |
 | `GET /api/documents/{id}/versions/{v}/file` | Opens a cited PDF: only the indexed version, only for a venue of the user, read with the user's token and checked against the indexed SHA-256 |
 
@@ -290,6 +420,9 @@ One page, served by nginx from the same origin as the API ([ADR-0018](adr/0018-m
   a chat (`/` new, `/chats/<id>` stored), **My stats** (`/stats`) and, for admins only, the
   **Dashboard** (`/dashboard`). Each page has its address and follows the browser's history;
   nginx answers every path with the app. Users without a venue get no chat.
+- While a question runs, the page names the step it is at. A question cut off by a restart shows
+  "Continue" and "Discard"; one that waits for an ID shows a box for it and "Go on without it". A new
+  question replaces either.
 - The sidebar lists the user's chats, grouped by when they last changed, from `GET /api/chats`;
   **New chat** starts over, and the first question creates the chat, which then takes its own
   address. At its bottom sit the account, the light and dark switch and **Sign out**. It closes
@@ -333,10 +466,12 @@ browser tests.
 Each question leaves a row in `app.question_metrics`, and each model request one in
 `app.model_calls` ([ADR-0020](adr/0020-own-metrics-and-admin-page.md)). They hold codes, counts,
 times in milliseconds and tokens, never question or answer text, and never the user. The
-workflow times its steps (clean, search, tool choice, lookup, answer, check, store); the model
+workflow times its steps (clean, search, tool choice, lookup, answer, check, store), and as search
+and tool choice overlap, they can add up to more than the total; the model
 adapters note each request, including those skipped while a model rests. Saving is best-effort:
 a database error is logged and the answer still goes out. A question that fails is saved too,
-with a reason code such as `model_busy`.
+with a reason code such as `model_busy`. An interrupted question is saved once, when it ends, with
+the steps and requests from before the interruption; one that is discarded or expires is not saved.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -369,23 +504,26 @@ focus, and a table of the same numbers.
 | --- | --- | --- |
 | `main.py`, `config.py`, `db.py` | App factory, settings and secrets, database connection pool | M0 |
 | `services.py` | Long-lived services built at startup: connection pools, HTTP clients, login service, tool runner, model client, assistant | M2, M4, M5 |
-| `migrate.py`, `migrations/` | Alembic migrations, applied by the `migrate` service | M2 |
-| `observability/` | JSON logs without user text, request IDs, the optional OpenTelemetry export of logs and traces ([ADR-0025](adr/0025-optional-opentelemetry-export.md)) | M0, M7+ |
+| `migrate.py`, `migrations/` | Alembic migrations, then LangGraph's own checkpoint tables, applied by the `migrate` service | M2 |
+| `api/progress.py` | A question's steps and answer as server-sent events, in a task that outlives the request | v2 |
+| `shutdown.py` | Tells the assistant about a stop signal before the web server acts on it | v2 |
+| `observability/` | JSON logs without user text, request IDs, the optional OpenTelemetry export of logs and traces ([ADR-0025](adr/0025-optional-opentelemetry-export.md)), answer ratings as Langfuse scores ([ADR-0032](adr/0032-judges-and-ratings-in-langfuse.md)) | M0, M7+ |
 | `api/` | Health probes, chats and questions, cited PDFs, admin metrics, the user's own numbers | M0, M5, M7 |
 | `auth/` | OIDC login (backend-for-frontend), sealed tokens, server-side sessions, CSRF checks, groups to venues, tools and roles | M2, M7 |
 | `privacy/` | Presidio masking (EN/UK/DE/FR), numbered placeholders and their sealed store | M3, M5 |
 | `embedding.py` | Local embedding model on ONNX Runtime, checked against its manifest | M3 |
-| `ingestion/` | Worker loop and health check, sync rules, document store client, extraction, hidden text, flags, topic chunking, pipeline, index store | M3 |
+| `ingestion/` | Worker loop and health check, the sync's LangGraph graph and its rules, document store client, extraction, hidden text, flags, topic chunking, index store | M3 |
 | `retrieval/` | Venue-filtered vector search over the serving index version | M3 |
 | `tools/` | Tool registry and strict argument schemas, the code check, read-only lookups of exhibits and transports, safe record shapes, calculations, operator commands | M4 |
 | `llm/` | Model interface, adapter for OpenAI-compatible APIs (the Gemini API) with a rest after 429, simulated and fooled models, versioned prompts, records of each model request | M5, M7 |
-| `workflow/` | One question, end to end: the assistant, chat store, output check, cited files, fixed texts, step times, the metrics store and each user's numbers from their chats | M5, M7 |
+| `workflow/` | Chats and questions: the assistant, the question's LangGraph graph (`graph/`), sources, chat store, output check, cited files, fixed texts, step times, the metrics store and each user's numbers from their chats | M5, M7 |
 
 ## Technology
 
 | Area | Choice |
 | --- | --- |
 | Backend | Python 3.13, FastAPI, Pydantic Settings, psycopg 3 with a connection pool, structlog; httpx2, PyJWT and cryptography for the login; Alembic with SQLAlchemy for migrations only; uv for dependencies |
+| Questions and indexing | LangGraph 1.3, for questions with its Postgres checkpointer ([ADR-0030](adr/0030-langgraph-question-workflow.md)); LangSmith, which comes with it, is off |
 | Frontend | React 19, TypeScript 6, Vite 8, Vitest, ESLint 10; lucide-react icons and the Inter typeface, bundled; plain CSS with light and dark tokens; pnpm with a pinned Node 24 runtime |
 | Data | Postgres 18 with pgvector |
 | Edge | nginx (unprivileged image) |
@@ -415,7 +553,10 @@ focus, and a table of the same numbers.
   never document text. Tracebacks leave out the values of local variables.
 - Logs and traces can be sent to an OpenTelemetry system the operator connects; the export is
   off by default and carries the same fields as the logs, never user text
-  ([ADR-0025](adr/0025-optional-opentelemetry-export.md)).
+  ([ADR-0025](adr/0025-optional-opentelemetry-export.md)), unless masked text is turned on
+  ([ADR-0026](adr/0026-masked-text-in-traces.md)). With Langfuse as the receiver, a rating can
+  follow as a score holding the trace ID and the value only, and judges in Langfuse score the
+  masked answers ([ADR-0032](adr/0032-judges-and-ratings-in-langfuse.md)).
 - The ingestion worker has its own SSO client, limited to the client-credentials grant; the
   document store accepts it for listings and files only, and the lookup APIs refuse it.
 - Model files are pinned by revision, size and SHA-256, and checked when the image is built and

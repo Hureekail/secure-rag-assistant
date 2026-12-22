@@ -16,10 +16,12 @@ from sqlalchemy.pool import NullPool
 from exhibition_assistant.config import Settings, get_settings
 from exhibition_assistant.db import connection_string
 from exhibition_assistant.observability.logging import configure_logging
+from exhibition_assistant.workflow.graph.checkpoints import set_up_checkpoint_tables
 
 logger = structlog.get_logger(__name__)
 
 SCRIPT_LOCATION = "exhibition_assistant:migrations"
+NEWEST = "head"
 
 
 def _run(settings: Settings, apply: Callable[[Config, str], None], revision: str) -> None:
@@ -36,8 +38,10 @@ def _run(settings: Settings, apply: Callable[[Config, str], None], revision: str
         engine.dispose()
 
 
-def upgrade(settings: Settings, revision: str = "head") -> None:
+def upgrade(settings: Settings, revision: str = NEWEST) -> None:
     _run(settings, command.upgrade, revision)
+    if revision == NEWEST:
+        set_up_checkpoint_tables(settings)
 
 
 def downgrade(settings: Settings, revision: str) -> None:
@@ -48,7 +52,7 @@ def main() -> int:
     settings = get_settings()
     configure_logging(settings.log_level)
     upgrade(settings)
-    logger.info("migrations_applied", revision="head")
+    logger.info("migrations_applied", revision=NEWEST)
     return 0
 
 

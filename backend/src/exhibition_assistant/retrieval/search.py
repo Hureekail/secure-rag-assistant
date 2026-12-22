@@ -17,12 +17,13 @@ its page, so an answer can cite one sentence and the reader sees exactly that te
 
 import asyncio
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import datetime
 from typing import Any, Final
 
 import structlog
 from psycopg_pool import AsyncConnectionPool
+from pydantic.dataclasses import dataclass
 
 from exhibition_assistant.embedding import Embedder
 from exhibition_assistant.ingestion.chunking import pieces_of
@@ -50,6 +51,14 @@ _VALUES: Final = """
     SELECT document_id, tag, entity, sealed_value
     FROM app.document_values
     WHERE index_version = %(index_version)s AND document_id = ANY(%(documents)s)
+"""
+
+
+_CURRENT: Final = """
+    SELECT document_id, version
+    FROM app.indexed_documents
+    WHERE index_version = %(index_version)s AND document_id = ANY(%(documents)s)
+      AND venues && %(venues)s::text[]
 """
 
 
@@ -156,6 +165,22 @@ class Retriever:
             )
             for passage in passages
         ]
+
+    async def still_current(self, passages: Collection[Passage], venues: Collection[str]) -> bool:
+        """Whether each passage's document is still indexed, in that version and for ``venues``."""
+        found = {(passage.document_id, passage.version) for passage in passages}
+        if not found:
+            return True
+        async with self._pool.connection() as connection:
+            cursor = await connection.execute(
+                _CURRENT,
+                {
+                    "index_version": self._index_version,
+                    "documents": sorted({document_id for document_id, _ in found}),
+                    "venues": sorted(set(venues)),
+                },
+            )
+            return found <= {(row[0], row[1]) for row in await cursor.fetchall()}
 
     @staticmethod
     def _checked(rows: Sequence[Sequence[Any]], allowed: Collection[str]) -> list[Passage]:

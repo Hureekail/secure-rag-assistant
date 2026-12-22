@@ -3,6 +3,7 @@
 import re
 from dataclasses import replace
 
+import anyio
 import pytest
 from reportlab.pdfgen.canvas import Canvas
 
@@ -13,17 +14,24 @@ from exhibition_assistant.ingestion.flags import (
     HIDDEN_TEXT_REMOVED,
     INSTRUCTION_LIKE_TEXT,
 )
+from exhibition_assistant.ingestion.graph import build_document_graph
 from exhibition_assistant.ingestion.pipeline import (
     NO_TEXT,
     IndexedDocument,
     Pipeline,
     serving_index_version,
 )
+from exhibition_assistant.ingestion.source import ListedVersion
 from exhibition_assistant.privacy.masking import Masker, UnsupportedLanguageError
 from exhibition_assistant.privacy.placeholders import TAG
 from tests import documents
 from tests.fakes import document_vault
-from tests.search_fakes import FakeEmbedder
+from tests.search_fakes import (
+    FakeDocumentSource,
+    FakeEmbedder,
+    MemoryIndexStore,
+    make_ingestion,
+)
 from tests.test_extract import make_pdf
 
 APPROVED = [item for item in documents.listed_versions() if item.approved_at is not None]
@@ -34,13 +42,26 @@ def pipeline(masker: Masker) -> Pipeline:
     return Pipeline(masker=masker, embedder=FakeEmbedder(), vault=document_vault())
 
 
+def index(pipeline: Pipeline, listed: ListedVersion, data: bytes) -> IndexedDocument:
+    """One file through the worker's graph for one document."""
+    source = FakeDocumentSource([listed], {(listed.document_id, listed.version): data})
+    store = MemoryIndexStore()
+    ingestion = make_ingestion(source, store, pipeline)
+
+    async def run() -> None:
+        await build_document_graph().ainvoke({"listed": listed}, context=ingestion)
+
+    anyio.run(run)
+    (document,) = store.documents.values()
+    return document
+
+
 @pytest.fixture(scope="module")
 def indexed(pipeline: Pipeline) -> dict[tuple[str, int], IndexedDocument]:
-    """Every approved version, secret ones included, as the pipeline would index it."""
+    """Every approved version, secret ones included, as the worker would index it."""
     return {
-        (item.document_id, item.version): pipeline.process(
-            documents.source(item.document_id, item.version),
-            documents.pdf_bytes(item.document_id, item.version),
+        (item.document_id, item.version): index(
+            pipeline, item, documents.pdf_bytes(item.document_id, item.version)
         )
         for item in APPROVED
     }
@@ -138,7 +159,7 @@ def test_a_value_repeated_in_a_document_keeps_one_tag(pipeline: Pipeline) -> Non
         canvas.drawString(72, 720, "Call the registrar on +44 20 7946 0377 before noon.")
         canvas.drawString(72, 700, "Later, +44 20 7946 0377 forwards to registrar@example.invalid.")
 
-    document = pipeline.process(documents.source("DOC-A-HANDLING", 2), make_pdf(draw))
+    document = index(pipeline, documents.listed("DOC-A-HANDLING", 2), make_pdf(draw))
 
     text = "\n".join(chunk.text for chunk in document.chunks)
     assert text.count("[PHONE_1]") == 2
@@ -152,11 +173,11 @@ def test_a_value_repeated_in_a_document_keeps_one_tag(pipeline: Pipeline) -> Non
 
 
 def test_the_title_is_masked_too(pipeline: Pipeline) -> None:
-    source = replace(
-        documents.source("DOC-A-HANDLING", 2), title="Handling notes by Olena Hrytsenko"
+    listed = documents.listed("DOC-A-HANDLING", 2).model_copy(
+        update={"title": "Handling notes by Olena Hrytsenko"}
     )
 
-    document = pipeline.process(source, documents.pdf_bytes("DOC-A-HANDLING", 2))
+    document = index(pipeline, listed, documents.pdf_bytes("DOC-A-HANDLING", 2))
 
     assert document.title == "Handling notes by [PERSON]"  # titles are never filled in
 
@@ -164,7 +185,7 @@ def test_the_title_is_masked_too(pipeline: Pipeline) -> None:
 def test_a_pdf_without_text_is_flagged_and_has_no_chunks(pipeline: Pipeline) -> None:
     data = make_pdf(lambda canvas: canvas.rect(72, 72, 100, 100))
 
-    document = pipeline.process(documents.source("DOC-A-HANDLING", 2), data)
+    document = index(pipeline, documents.listed("DOC-A-HANDLING", 2), data)
 
     assert document.chunks == ()
     assert document.embeddings.shape == (0, 384)
@@ -175,9 +196,12 @@ def test_unreadable_files_and_unsupported_languages_are_errors(pipeline: Pipelin
     source = documents.source("DOC-A-HANDLING", 2)
 
     with pytest.raises(ExtractionError):
-        pipeline.process(source, b"%PDF-1.7 broken")
+        pipeline.extract(b"%PDF-1.7 broken")
     with pytest.raises(UnsupportedLanguageError):
-        pipeline.process(replace(source, language="es"), documents.pdf_bytes(source.document_id, 2))
+        pipeline.mask(
+            replace(source, language="es"),
+            pipeline.extract(documents.pdf_bytes(source.document_id, 2)),
+        )
 
 
 def test_the_index_version_changes_with_any_component(masker: Masker) -> None:

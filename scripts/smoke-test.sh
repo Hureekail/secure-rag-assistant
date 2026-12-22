@@ -225,7 +225,7 @@ printf '%s' "$user_token" | api /fleet/v1/transports/TR-1 > "$work/transport"
 pass "existing-api: fleet lookup with the user's token"
 
 # ---- the assistant's own login: backend-for-frontend, server-side session ----
-[ "$(app_sql 'SELECT version_num FROM alembic_version')" = 0007 ] \
+[ "$(app_sql 'SELECT version_num FROM alembic_version')" = 0009 ] \
   || fail "db: migrations not applied"
 pass "db: migrations applied by the migrate service"
 
@@ -605,6 +605,44 @@ py '(len(d["messages"]) >= 4, d["chat"]["title"].startswith("How long may a crat
   < "$work/read.json" | grep -qx "(True, True)" || fail "chat: history not readable: $(cat "$work/read.json")"
 pass "chat: anna reads the chat back"
 
+# The same question as events through nginx (ADR-0030): step names, then the stored answer.
+curl -sS -N -o "$work/events" -b "$work/chat" -X POST -H "Origin: $public_web" \
+  -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -H 'Accept: text/event-stream' \
+  --data '{"question": "How long may a crate wait in the loading bay after delivery?"}' \
+  "$public_web/api/chats/$chat/messages"
+python3 - "$work/events" <<'PY' || fail "chat: unexpected events: $(head -c 2000 "$work/events")"
+import json, sys
+steps = {"clean", "search", "tool_choice", "lookup", "answer", "check", "store"}
+blocks = open(sys.argv[1], encoding="utf-8").read().strip().split("\n\n")
+*progress, (kind, answer) = [
+    (event.removeprefix("event: "), json.loads(data.removeprefix("data: ")))
+    for event, data in (block.split("\n") for block in blocks)
+]
+assert progress[0] == ("step", "clean")
+assert all(kind == "step" and step in steps for kind, step in progress)
+assert kind == "message" and answer["outcome"] in ("answered", "no_answer")
+PY
+pass "chat: a question's steps arrive as events, by name only, before its answer"
+
+# A question about one record without its ID waits for it (ADR-0030).
+waiting="$(post "/api/chats/$chat/messages" '{"question": "When does our next transport leave?"}' \
+  "$work/waiting.json")"
+if [ "$waiting" = 202 ]; then
+  run="$(py 'd["id"]' < "$work/waiting.json")"
+  curl -fsS -b "$work/chat" "$public_web/api/chats/$chat" | py 'd["open_question"]["asks"]' \
+    | grep -q 'TR-1' || fail "chat: the waiting question does not say what it needs"
+  resume="/api/chats/$chat/runs/$run/resume"
+  [ "$(post "$resume" '{"record_id": "EX-1"}' "$work/wrong.json")" = 422 ] \
+    || fail "chat: an ID of the wrong kind was accepted: $(cat "$work/wrong.json")"
+  [ "$(post "$resume" '{"record_id": "TR-1"}' "$work/resumed.json")" = 201 ] \
+    || fail "chat: a waiting question did not go on: $(cat "$work/resumed.json")"
+  py 'd["question"]' < "$work/resumed.json" | grep -qF '(TR-1)' \
+    || fail "chat: the typed ID is not in the question: $(cat "$work/resumed.json")"
+  pass "chat: a question without an ID waits for it, refuses a wrong one and goes on"
+elif [ "$provider" = simulated ] || [ "$waiting" != 201 ]; then
+  fail "chat: expected a question back, got $waiting: $(cat "$work/waiting.json")"
+fi
+
 # ---- the chat list, chats over chosen venues and the user's own numbers (ADR-0023) ----
 [ "$(post /api/chats '{"venues": ["B"]}' "$work/venue-b.json")" = 403 ] \
   || fail "chat: anna started a chat over venue B: $(cat "$work/venue-b.json")"
@@ -688,7 +726,7 @@ pass "chat: admin starts a chat over a chosen venue only, never one outside the 
 curl -fsS -b "$work/admin" -D "$work/metrics.headers" "$public_web/api/admin/metrics?days=1" \
   > "$work/metrics.json"
 grep -qi '^cache-control: no-store' "$work/metrics.headers" || fail "metrics: response may be cached"
-# Five questions with any model, six with the simulated one; the last day comes by the hour.
+# At least five questions with any model; the last day comes by the hour.
 py '(d["summary"]["questions"] >= 5, d["summary"]["answered"] >= 1, d["bucket"] == "hour",
      sum(b["questions"] for b in d["timeline"]) == d["summary"]["questions"],
      all(s["runs"] > 0 for s in d["steps"] if s["step"] in ("clean", "search", "answer", "total")),
@@ -735,6 +773,12 @@ for page in metrics questions questions.csv; do
   [ "$(status "$public_web/api/admin/$page")" = 401 ] || fail "metrics: $page readable signed out"
 done
 pass "metrics: no question text or user in the report or export; anna and anonymous refused"
+
+[ "$(app_sql "SELECT (SELECT count(*) FROM graph.checkpoints WHERE thread_id = '$chat')
+    + (SELECT count(*) FROM graph.checkpoint_blobs WHERE thread_id = '$chat')
+    + (SELECT count(*) FROM graph.checkpoint_writes WHERE thread_id = '$chat')")" = 0 ] \
+  || fail "workflow: an answered question left saved steps behind"
+pass "workflow: no saved steps are left once a question is answered"
 
 docker compose logs --no-color --no-log-prefix api > "$work/api.log"
 if grep -qF -e "7946 0958" -e "anna.k@example.org" -e "loading bay" -e "Leihgaben" \

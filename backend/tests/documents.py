@@ -19,7 +19,6 @@ import yaml
 
 from exhibition_assistant.ingestion.pipeline import SourceDocument
 from exhibition_assistant.ingestion.source import ListedFile, ListedVersion, file_path
-from exhibition_assistant.ingestion.sync import source_document
 from mock_systems.catalog import DocumentSpec, default_catalog, pdf_path
 from mock_systems.pdfgen import write_all
 from tests.fakes import venue_users
@@ -88,7 +87,7 @@ def files() -> dict[tuple[str, int], bytes]:
 
 
 def source(document_id: str, version: int) -> SourceDocument:
-    return source_document(listed(document_id, version))
+    return SourceDocument.of(listed(document_id, version))
 
 
 @cache

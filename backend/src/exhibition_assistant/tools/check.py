@@ -22,7 +22,16 @@ from typing import Any, Final
 
 from pydantic import ValidationError
 
-from exhibition_assistant.tools.registry import REGISTRY, Arguments, Registry, Tool
+from exhibition_assistant.tools.registry import (
+    ASK_FOR_ID,
+    LOOKUPS,
+    REGISTRY,
+    Arguments,
+    MissingId,
+    RecordKind,
+    Registry,
+    Tool,
+)
 
 MAX_ARGUMENT_BYTES: Final = 1024
 _PLAIN_NAME: Final = re.compile(r"[a-z][a-z0-9_]{0,63}")
@@ -97,6 +106,23 @@ def check_request(
         )
         return Rejection(RejectionReason.UNNAMED_ID, message, tool.name)
     return ApprovedCall(tool=tool, arguments=arguments)
+
+
+def missing_id(request: ToolRequest, allowed_tools: Collection[str]) -> RecordKind | None:
+    """The kind of record whose ID the model asks the user for, if the user may look it up."""
+    if request.name != ASK_FOR_ID:
+        return None
+    asked = _parse(request.arguments, MissingId)
+    if not isinstance(asked, MissingId) or LOOKUPS[asked.kind].name not in allowed_tools:
+        return None
+    return asked.kind
+
+
+def typed_id(kind: RecordKind, text: str) -> str | None:
+    """An ID as the user typed it, written as the tools expect it; None for anything else."""
+    record_id = text.strip().upper()
+    valid = _parse(json.dumps({"id": record_id}), LOOKUPS[kind].arguments)
+    return record_id if valid is not None else None
 
 
 class _DuplicateKeyError(ValueError):

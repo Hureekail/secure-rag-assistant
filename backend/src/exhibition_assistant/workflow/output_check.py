@@ -13,8 +13,9 @@ last citation. What each part says is checked against its sentences in ``groundi
 
 import re
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
 from typing import Final
+
+from pydantic.dataclasses import dataclass
 
 from exhibition_assistant.characters import INVISIBLE
 

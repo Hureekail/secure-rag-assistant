@@ -1,6 +1,6 @@
 # 0004. No agent framework
 
-- Status: Accepted
+- Status: Replaced by [ADR-0030](0030-langgraph-question-workflow.md)
 - Date: 2026-11-23 (design), recorded 2026-12-03
 
 ## Context

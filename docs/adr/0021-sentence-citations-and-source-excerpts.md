@@ -1,6 +1,7 @@
 # 0021. Sentence citations and source excerpts
 
-- Status: Accepted
+- Status: Accepted, amended by [ADR-0031](0031-made-up-tags-in-answers.md): any text in square
+  brackets must stand in its source
 - Date: 2026-12-14
 
 ## Context

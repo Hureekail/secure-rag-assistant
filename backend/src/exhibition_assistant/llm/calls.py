@@ -9,8 +9,9 @@ may carry the masked request and reply when telemetry text is on (ADR-0026).
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
 from typing import Any, Literal
+
+from pydantic.dataclasses import dataclass
 
 from exhibition_assistant.llm.model import Purpose
 from exhibition_assistant.observability import telemetry

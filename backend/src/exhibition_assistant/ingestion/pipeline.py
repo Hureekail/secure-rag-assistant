@@ -1,10 +1,10 @@
-"""One PDF version through the ingestion steps of ADR-0010, in order.
+"""The steps that turn one PDF version into its index entry (ADR-0010); ``graph`` orders them.
 
-extract (with layout), strip hidden text, flag instruction-like text, mask restricted data,
-chunk by topic, embed. Masking numbers the values of each document (``[PERSON_1]``) and keeps
-them sealed, so they can be shown to a reader of the document later, never to the model
-(ADR-0019). Nothing unmasked leaves this module: the result holds masked text, sealed values,
-vectors and counts only.
+extract (with layout, hidden text stripped), mask (restricted data, after flagging
+instruction-like text), chunk by topic, embed. Masking numbers the values of each document
+(``[PERSON_1]``) and keeps them sealed, so they can be shown to a reader of the document later,
+never to the model (ADR-0019). Only ``extract`` returns unmasked text; what the later steps
+return holds masked text, sealed values, vectors and counts only.
 
 The index version names everything the stored chunks depend on (extractor, masking rules and
 models, chunker settings, embedding model). Changing any of them gives a new name, so the worker
@@ -17,14 +17,15 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Final, Protocol
+from typing import Any, Final, Self
 
 import numpy as np
 
 from exhibition_assistant.embedding import Embedder, Vectors
 from exhibition_assistant.ingestion.chunking import Chunk, TopicChunker, Unit
-from exhibition_assistant.ingestion.extract import extract_pdf
+from exhibition_assistant.ingestion.extract import ExtractedDocument, extract_pdf
 from exhibition_assistant.ingestion.flags import HIDDEN_TEXT_REMOVED, text_flags
+from exhibition_assistant.ingestion.source import ListedVersion
 from exhibition_assistant.privacy.masking import Masker
 from exhibition_assistant.privacy.placeholders import (
     DocumentValueVault,
@@ -53,6 +54,33 @@ class SourceDocument:
     approved_at: datetime
     sha256: str
 
+    @classmethod
+    def of(cls, listed: ListedVersion) -> Self:
+        if listed.approved_at is None:  # excluded by the plan; kept for the type checker
+            msg = "only approved versions are indexed"
+            raise ValueError(msg)
+        return cls(
+            document_id=listed.document_id,
+            version=listed.version,
+            title=listed.title,
+            doc_type=listed.doc_type,
+            venues=tuple(sorted(listed.venues)),
+            language=listed.language,
+            approved_at=listed.approved_at,
+            sha256=listed.file.sha256,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class MaskedDocument:
+    source: SourceDocument
+    title: str  # masked
+    pages: int
+    units: tuple[Unit, ...]  # masked
+    masked: Mapping[str, int]  # entity type -> count
+    hidden: Mapping[str, int]  # reason -> characters removed
+    values: tuple[SealedPlaceholder, ...]  # sealed, one per numbered tag
+
 
 @dataclass(frozen=True, slots=True)
 class IndexedDocument:
@@ -72,13 +100,6 @@ class IndexVersion:
     name: str
     components: Mapping[str, Any]
     dimensions: int
-
-
-class DocumentProcessor(Protocol):
-    @property
-    def index_version(self) -> IndexVersion: ...
-
-    def process(self, source: SourceDocument, data: bytes) -> IndexedDocument: ...
 
 
 class Pipeline:
@@ -102,16 +123,19 @@ class Pipeline:
     def index_version(self) -> IndexVersion:
         return self._index_version
 
-    def process(self, source: SourceDocument, data: bytes) -> IndexedDocument:
-        """Index one PDF; raises ExtractionError or UnsupportedLanguageError."""
-        extracted = extract_pdf(data)
-        masked_counts: Counter[str] = Counter()
+    def extract(self, data: bytes) -> ExtractedDocument:
+        """The visible text of a PDF; raises ExtractionError."""
+        return extract_pdf(data)
+
+    def mask(self, source: SourceDocument, extracted: ExtractedDocument) -> MaskedDocument:
+        """Restricted data as tags, its values sealed; raises UnsupportedLanguageError."""
+        counts: Counter[str] = Counter()
         values: list[Placeholder] = []  # numbered per document: one value, one tag
         units = []
         for block in extracted.blocks:
             # Flags look at the visible text before masking, so a masked address still counts.
             spans = self._masker.find(block.text, source.language)
-            masked_counts.update(entity for _, _, entity in spans)
+            counts.update(entity for _, _, entity in spans)
             masked, new = assign(block.text, spans, values)
             values.extend(new)
             units.append(
@@ -125,33 +149,46 @@ class Pipeline:
             )
         # Titles keep unnumbered tags: they label sources and are never filled in.
         title = self._masker.mask(source.title, source.language)
-        masked_counts.update(title.found)
-        chunks = tuple(self._chunker.chunk(units))
-        embeddings = (
-            self._embedder.embed_passages([embedding_text(title.text, chunk) for chunk in chunks])
-            if chunks
-            else np.zeros((0, self._embedder.dimensions), dtype=np.float32)
-        )
+        counts.update(title.found)
         hidden: Counter[str] = Counter()
         for item in extracted.hidden:
             hidden[item.reason] += item.characters
+        return MaskedDocument(
+            source=source,
+            title=title.text,
+            pages=extracted.pages,
+            units=tuple(units),
+            masked=dict(counts),
+            hidden=dict(hidden),
+            values=tuple(
+                self._vault.seal(source.document_id, source.version, value) for value in values
+            ),
+        )
+
+    def chunk(self, masked: MaskedDocument) -> tuple[Chunk, ...]:
+        return tuple(self._chunker.chunk(list(masked.units)))
+
+    def embed(self, masked: MaskedDocument, chunks: tuple[Chunk, ...]) -> IndexedDocument:
+        embeddings = (
+            self._embedder.embed_passages([embedding_text(masked.title, chunk) for chunk in chunks])
+            if chunks
+            else np.zeros((0, self._embedder.dimensions), dtype=np.float32)
+        )
         flags = set().union(*(chunk.flags for chunk in chunks))
-        if hidden:
+        if masked.hidden:
             flags.add(HIDDEN_TEXT_REMOVED)
         if not chunks:
             flags.add(NO_TEXT)
         return IndexedDocument(
-            source=source,
-            title=title.text,
-            pages=extracted.pages,
+            source=masked.source,
+            title=masked.title,
+            pages=masked.pages,
             flags=frozenset(flags),
-            masked=dict(masked_counts),
-            hidden=dict(hidden),
+            masked=masked.masked,
+            hidden=masked.hidden,
             chunks=chunks,
             embeddings=embeddings,
-            values=tuple(
-                self._vault.seal(source.document_id, source.version, value) for value in values
-            ),
+            values=masked.values,
         )
 
 

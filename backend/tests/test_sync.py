@@ -1,12 +1,21 @@
 """What the ingestion worker indexes, retags and removes, and how it handles failures."""
 
-from collections.abc import Sequence
+import threading
+import time
+from collections.abc import Callable, MutableMapping, Sequence
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
+from langgraph.errors import GraphDrained
 
 from exhibition_assistant.config import Settings
-from exhibition_assistant.ingestion.extract import ExtractionError
+from exhibition_assistant.ingestion.extract import ExtractedDocument, ExtractionError
+from exhibition_assistant.ingestion.graph import (
+    DOCUMENTS_AT_ONCE,
+    Ingestion,
+    build_sync_graph,
+)
 from exhibition_assistant.ingestion.pipeline import IndexVersion
 from exhibition_assistant.ingestion.source import (
     DocumentStoreUnavailableError,
@@ -15,10 +24,11 @@ from exhibition_assistant.ingestion.source import (
     ListedVersion,
 )
 from exhibition_assistant.ingestion.store import IndexedEntry, IndexVersionConflictError
-from exhibition_assistant.ingestion.sync import Syncer, SyncPlan, plan_sync
+from exhibition_assistant.ingestion.sync import SyncPlan, plan_sync
 from tests import documents
+from tests.diagrams import ARCHITECTURE, documented
 from tests.fakes import Clock, make_settings
-from tests.search_fakes import FakeDocumentSource, FakeProcessor, MemoryIndexStore, make_syncer
+from tests.search_fakes import FakeDocumentSource, FakeSteps, MemoryIndexStore, make_ingestion
 
 pytestmark = pytest.mark.anyio
 
@@ -173,81 +183,78 @@ def store() -> MemoryIndexStore:
 
 
 @pytest.fixture
-def processor() -> FakeProcessor:
-    return FakeProcessor()
+def steps() -> FakeSteps:
+    return FakeSteps()
 
 
 @pytest.fixture
-def progress() -> list[int]:
-    return []
-
-
-@pytest.fixture
-def syncer(
+def ingestion(
     source: FakeDocumentSource,
     store: MemoryIndexStore,
-    processor: FakeProcessor,
+    steps: FakeSteps,
     clock: Clock,
-    progress: list[int],
-) -> Syncer:
-    return make_syncer(source, store, processor, clock, lambda: progress.append(1))
+) -> Ingestion:
+    return make_ingestion(source, store, steps, clock)
 
 
 async def test_the_first_cycle_indexes_every_allowed_document_and_marks_the_index_ready(
-    syncer: Syncer,
+    ingestion: Ingestion,
     source: FakeDocumentSource,
     store: MemoryIndexStore,
     clock: Clock,
-    progress: list[int],
 ) -> None:
-    report = await syncer.run_once()
+    progress: list[int] = []
 
-    assert sorted(report.indexed) == sorted(NEWEST_APPROVED)
-    assert report.failed == report.removed == report.retagged == []
+    report = await ingestion.run_once(lambda: progress.append(1))
+
+    assert sorted(report.documents("indexed")) == sorted(NEWEST_APPROVED)
+    assert report.documents("failed") == []
+    assert (report.plan.remove, report.plan.retag) == ((), ())
     assert store.indexed("ix-test") == NEWEST_APPROVED
     assert store.ready == {"ix-test": clock.now}
-    assert len(progress) == len(NEWEST_APPROVED)
+    assert len(progress) >= len(NEWEST_APPROVED)  # the heartbeat moves with every step
     # Drafts and secret documents are not even downloaded.
     assert ("DOC-A-HANDLING", 3) not in source.downloads
     assert ("DOC-A-INSURANCE-2026", 1) not in source.downloads
 
 
 async def test_a_second_cycle_with_no_changes_does_nothing(
-    syncer: Syncer, source: FakeDocumentSource, processor: FakeProcessor
+    ingestion: Ingestion, source: FakeDocumentSource, steps: FakeSteps
 ) -> None:
-    await syncer.run_once()
+    await ingestion.run_once()
     source.downloads.clear()
-    processor.processed.clear()
+    steps.processed.clear()
 
-    report = await syncer.run_once()
+    report = await ingestion.run_once()
 
-    assert (report.indexed, report.removed, report.retagged, report.failed) == ([], [], [], [])
-    assert source.downloads == processor.processed == []
+    assert report.outcomes == {}
+    assert (report.plan.remove, report.plan.retag) == ((), ())
+    assert source.downloads == steps.processed == []
 
 
 async def test_a_newly_approved_version_replaces_the_old_one(
-    syncer: Syncer, source: FakeDocumentSource, store: MemoryIndexStore
+    ingestion: Ingestion, source: FakeDocumentSource, store: MemoryIndexStore
 ) -> None:
     v1 = documents.listed("DOC-B-KLIMA", 1)
     source.versions = [item for item in source.versions if item.document_id != "DOC-B-KLIMA"]
     source.versions.append(v1)
-    await syncer.run_once()
+    await ingestion.run_once()
     assert store.indexed("ix-test")["DOC-B-KLIMA"] == 1
 
     source.versions.append(documents.listed("DOC-B-KLIMA", 2))
-    report = await syncer.run_once()
+    report = await ingestion.run_once()
 
-    assert report.indexed == ["DOC-B-KLIMA"]
+    assert report.documents("indexed") == ["DOC-B-KLIMA"]
     assert store.indexed("ix-test")["DOC-B-KLIMA"] == 2
 
 
 async def test_removals_and_venue_changes_reach_older_index_versions_too(
-    syncer: Syncer, source: FakeDocumentSource, store: MemoryIndexStore, clock: Clock
+    ingestion: Ingestion, source: FakeDocumentSource, store: MemoryIndexStore, clock: Clock
 ) -> None:
     # An older index version, kept for a rollback, holds the same documents.
-    older = make_syncer(source, store, FakeProcessor("ix-older"), clock)
+    older = make_ingestion(source, store, FakeSteps("ix-older"), clock)
     await older.run_once()
-    await syncer.run_once()
+    await ingestion.run_once()
     policy = documents.listed("DOC-AC-COURIER-POLICY", 1)
     source.versions = [
         changed(item, venues=("C",)) if item.document_id == policy.document_id else item
@@ -255,10 +262,10 @@ async def test_removals_and_venue_changes_reach_older_index_versions_too(
         if item.document_id != "DOC-A-LOADING-DOCK"
     ]
 
-    report = await syncer.run_once()
+    report = await ingestion.run_once()
 
-    assert report.removed == ["DOC-A-LOADING-DOCK"]
-    assert report.retagged == ["DOC-AC-COURIER-POLICY"]
+    assert report.plan.remove == ("DOC-A-LOADING-DOCK",)
+    assert report.plan.retag == (("DOC-AC-COURIER-POLICY", ("C",)),)
     for index_version in ("ix-test", "ix-older"):
         assert "DOC-A-LOADING-DOCK" not in store.indexed(index_version)
         assert store.venues[(index_version, "DOC-AC-COURIER-POLICY")] == ("C",)
@@ -269,49 +276,49 @@ async def test_removals_and_venue_changes_reach_older_index_versions_too(
     [FileRejectedError("file SHA-256 differs from the listing"), ExtractionError("broken")],
 )
 async def test_a_rejected_newest_version_removes_the_older_one_and_is_not_retried(
-    syncer: Syncer,
+    ingestion: Ingestion,
     source: FakeDocumentSource,
     store: MemoryIndexStore,
-    processor: FakeProcessor,
+    steps: FakeSteps,
     failure: Exception,
 ) -> None:
     source.versions = [item for item in source.versions if item.document_id == "DOC-B-KLIMA"]
     source.versions.remove(documents.listed("DOC-B-KLIMA", 2))
-    await syncer.run_once()
+    await ingestion.run_once()
     source.versions.append(documents.listed("DOC-B-KLIMA", 2))
     if isinstance(failure, FileRejectedError):
         source.failures["DOC-B-KLIMA"] = failure
     else:
-        processor.failures["DOC-B-KLIMA"] = failure
+        steps.failures["DOC-B-KLIMA"] = failure
 
-    report = await syncer.run_once()
+    report = await ingestion.run_once()
     downloads = len(source.downloads)
-    again = await syncer.run_once()
+    again = await ingestion.run_once()
 
-    assert report.failed == again.failed == ["DOC-B-KLIMA"]
+    assert report.documents("failed") == again.documents("failed") == ["DOC-B-KLIMA"]
     assert "DOC-B-KLIMA" not in store.indexed("ix-test")  # no outdated version 1 either
     assert len(source.downloads) == downloads  # not downloaded again until the file changes
 
 
 async def test_an_unexpected_processing_error_fails_one_document_only(
-    syncer: Syncer, store: MemoryIndexStore, processor: FakeProcessor
+    ingestion: Ingestion, store: MemoryIndexStore, steps: FakeSteps
 ) -> None:
-    processor.failures["DOC-A-TEXTILE-UK"] = RuntimeError("bug")
+    steps.failures["DOC-A-TEXTILE-UK"] = RuntimeError("bug")
 
-    report = await syncer.run_once()
+    report = await ingestion.run_once()
 
-    assert report.failed == ["DOC-A-TEXTILE-UK"]
-    assert len(report.indexed) == len(NEWEST_APPROVED) - 1
+    assert report.documents("failed") == ["DOC-A-TEXTILE-UK"]
+    assert len(report.documents("indexed")) == len(NEWEST_APPROVED) - 1
     assert "DOC-A-TEXTILE-UK" not in store.indexed("ix-test")
 
 
 async def test_an_unreachable_store_postpones_the_cycle_without_marking_the_index_ready(
-    syncer: Syncer, source: FakeDocumentSource, store: MemoryIndexStore
+    ingestion: Ingestion, source: FakeDocumentSource, store: MemoryIndexStore
 ) -> None:
     source.failures["DOC-A-HANDLING"] = DocumentStoreUnavailableError("timeout")
 
     with pytest.raises(DocumentStoreUnavailableError):
-        await syncer.run_once()
+        await ingestion.run_once()
 
     assert store.ready == {}
 
@@ -323,7 +330,113 @@ async def test_an_index_version_cannot_change_its_components(
         IndexVersion(name="ix-test", components={"other": "1"}, dimensions=384),
         datetime(2026, 1, 1, tzinfo=UTC),
     )
-    syncer = make_syncer(source, store, FakeProcessor("ix-test"), clock)
+    ingestion = make_ingestion(source, store, FakeSteps("ix-test"), clock)
 
     with pytest.raises(IndexVersionConflictError):
-        await syncer.run_once()
+        await ingestion.run_once()
+
+
+async def test_a_lost_connection_is_tried_again_in_the_same_cycle(
+    ingestion: Ingestion, source: FakeDocumentSource, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source.failures["DOC-A-HANDLING"] = DocumentStoreUnavailableError("timeout")
+    download = source.download
+
+    async def recovering(listed: ListedVersion) -> bytes:
+        try:
+            return await download(listed)
+        finally:
+            source.failures.clear()
+
+    monkeypatch.setattr(source, "download", recovering)
+
+    report = await ingestion.run_once()
+
+    assert sorted(report.documents("indexed")) == sorted(NEWEST_APPROVED)
+
+
+async def test_an_unreachable_file_does_not_hold_up_the_others(
+    ingestion: Ingestion, source: FakeDocumentSource, store: MemoryIndexStore
+) -> None:
+    source.failures["DOC-A-HANDLING"] = DocumentStoreUnavailableError("timeout")
+    with pytest.raises(DocumentStoreUnavailableError):
+        await ingestion.run_once()
+    assert len(store.indexed("ix-test")) == len(NEWEST_APPROVED) - 1
+    source.failures.clear()
+
+    report = await ingestion.run_once()
+
+    assert report.outcomes == {"DOC-A-HANDLING": "indexed"}
+    assert "ix-test" in store.ready
+
+
+async def test_a_few_documents_are_indexed_at_once_but_masked_one_by_one(
+    ingestion: Ingestion, steps: FakeSteps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    running = {"extract": 0, "mask": 0}
+    most = dict(running)
+    lock = threading.Lock()
+
+    def counted(name: str) -> Callable[..., Any]:
+        step = getattr(steps, name)
+
+        def run(*arguments: Any) -> Any:
+            with lock:
+                running[name] += 1
+                most[name] = max(most[name], running[name])
+            time.sleep(0.02)
+            result = step(*arguments)
+            with lock:
+                running[name] -= 1
+            return result
+
+        return run
+
+    for name in running:
+        monkeypatch.setattr(steps, name, counted(name))
+
+    await ingestion.run_once()
+
+    assert 1 < most["extract"] <= DOCUMENTS_AT_ONCE
+    assert most["mask"] == 1
+
+
+async def test_a_stopped_cycle_is_finished_by_the_next_one(
+    ingestion: Ingestion, steps: FakeSteps, store: MemoryIndexStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    extract = steps.extract
+
+    def stopping(data: bytes) -> ExtractedDocument:
+        ingestion.stop()
+        return extract(data)
+
+    monkeypatch.setattr(steps, "extract", stopping)
+    with pytest.raises(GraphDrained):
+        await ingestion.run_once()
+    finished = set(store.indexed("ix-test"))
+    assert 1 <= len(finished) <= DOCUMENTS_AT_ONCE
+    assert store.ready == {}
+    monkeypatch.undo()
+
+    report = await ingestion.run_once()
+
+    assert set(report.documents("indexed")) == set(NEWEST_APPROVED) - finished
+
+
+async def test_a_failure_never_logs_what_the_file_says(
+    ingestion: Ingestion,
+    steps: FakeSteps,
+    captured_logs: list[MutableMapping[str, Any]],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    steps.failures["DOC-A-HANDLING"] = RuntimeError("Call Olena Hrytsenko")
+
+    await ingestion.run_once()
+
+    (failed,) = [log for log in captured_logs if log["event"] == "document_failed"]
+    assert (failed["step"], failed["error_type"]) == ("mask", "RuntimeError")
+    assert "Olena" not in repr(captured_logs) + caplog.text
+
+
+def test_the_documented_diagram_is_the_graph_that_runs() -> None:
+    assert documented(build_sync_graph()) in ARCHITECTURE.read_text("utf-8")

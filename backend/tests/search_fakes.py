@@ -1,8 +1,8 @@
-"""Test doubles for ingestion and search: an embedder, a document source, a processor, a store."""
+"""Test doubles for ingestion and search: an embedder, a document source, the steps, a store."""
 
 import hashlib
 import re
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -11,15 +11,17 @@ import numpy as np
 from exhibition_assistant.clock import Clock
 from exhibition_assistant.embedding import Vectors
 from exhibition_assistant.ingestion.chunking import Chunk
+from exhibition_assistant.ingestion.extract import ExtractedDocument
+from exhibition_assistant.ingestion.graph import DocumentSource, DocumentSteps, Ingestion
 from exhibition_assistant.ingestion.pipeline import (
-    DocumentProcessor,
     IndexedDocument,
     IndexVersion,
+    MaskedDocument,
     SourceDocument,
 )
 from exhibition_assistant.ingestion.source import DocumentStoreUnavailableError, ListedVersion
 from exhibition_assistant.ingestion.store import IndexedEntry, IndexStore, IndexVersionConflictError
-from exhibition_assistant.ingestion.sync import DocumentSource, Syncer
+from tests import documents
 from tests.fakes import make_settings
 
 DIMENSIONS = 384
@@ -90,7 +92,7 @@ class FakeDocumentSource:
         return self.files[(listed.document_id, listed.version)]
 
 
-class FakeProcessor:
+class FakeSteps:
     """Turns every file into one chunk naming its document and version; no PDF parsing."""
 
     def __init__(self, name: str = "ix-test") -> None:
@@ -99,29 +101,47 @@ class FakeProcessor:
         self.processed: list[tuple[str, int]] = []
         self._embedder = FakeEmbedder()
 
-    def process(self, source: SourceDocument, data: bytes) -> IndexedDocument:
+    def extract(self, data: bytes) -> ExtractedDocument:
+        return ExtractedDocument(pages=1, blocks=(), hidden=())
+
+    def mask(self, source: SourceDocument, extracted: ExtractedDocument) -> MaskedDocument:
         self.processed.append((source.document_id, source.version))
         failure = self.failures.get(source.document_id)
         if failure is not None:
             raise failure
-        text = f"{source.title}, version {source.version}"
-        chunk = Chunk(
-            ordinal=0,
-            heading_path=(),
-            page_start=1,
-            page_end=1,
-            text=text,
-            flags=frozenset(),
-        )
-        return IndexedDocument(
+        return MaskedDocument(
             source=source,
             title=source.title,
-            pages=1,
-            flags=frozenset(),
+            pages=extracted.pages,
+            units=(),
             masked={},
             hidden={},
-            chunks=(chunk,),
-            embeddings=self._embedder.embed_passages([text]),
+            values=(),
+        )
+
+    def chunk(self, masked: MaskedDocument) -> tuple[Chunk, ...]:
+        text = f"{masked.title}, version {masked.source.version}"
+        return (
+            Chunk(
+                ordinal=0,
+                heading_path=(),
+                page_start=1,
+                page_end=1,
+                text=text,
+                flags=frozenset(),
+            ),
+        )
+
+    def embed(self, masked: MaskedDocument, chunks: tuple[Chunk, ...]) -> IndexedDocument:
+        return IndexedDocument(
+            source=masked.source,
+            title=masked.title,
+            pages=masked.pages,
+            flags=frozenset(),
+            masked=masked.masked,
+            hidden=masked.hidden,
+            chunks=chunks,
+            embeddings=self._embedder.embed_passages([chunk.text for chunk in chunks]),
         )
 
 
@@ -188,21 +208,27 @@ class MemoryIndexStore:
         }
 
 
-def make_syncer(
+def make_ingestion(
     source: DocumentSource,
     store: IndexStore,
-    processor: DocumentProcessor,
+    steps: DocumentSteps,
     clock: Clock = lambda: datetime.now(UTC),
-    on_progress: Callable[[], None] = lambda: None,
-) -> Syncer:
-    """A syncer with the default rules for document types."""
+) -> Ingestion:
+    """The worker's sync with the default rules for document types."""
     settings = make_settings()
-    return Syncer(
+    return Ingestion(
         source=source,
         store=store,
-        processor=processor,
+        steps=steps,
         indexed_types=settings.indexed_document_types,
         secret_types=settings.secret_document_types,
         clock=clock,
-        on_progress=on_progress,
     )
+
+
+async def index_synthetic_documents(steps: DocumentSteps) -> list[IndexedDocument]:
+    """What the worker indexes from the synthetic document store."""
+    source = FakeDocumentSource(documents.listed_versions(), documents.files())
+    store = MemoryIndexStore()
+    await make_ingestion(source, store, steps).run_once()
+    return [document for _, document in sorted(store.documents.items())]

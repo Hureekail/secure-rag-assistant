@@ -29,6 +29,21 @@ export function lookupNote(outcome: string): string | null {
   return outcome === 'found' ? null : (LOOKUP_NOTES[outcome] ?? 'no result')
 }
 
+// What the assistant is doing, by the step it reported; search and lookup run side by side.
+const STEP_LABELS: Partial<Record<string, string>> = {
+  clean: 'Hiding personal data…',
+  search: 'Searching documents and records…',
+  tool_choice: 'Searching documents and records…',
+  lookup: 'Looking up the record…',
+  answer: 'Writing the answer…',
+  check: 'Checking the answer against its sources…',
+  store: 'Checking the answer against its sources…',
+}
+
+export function stepLabel(step: string | null): string {
+  return (step === null ? undefined : STEP_LABELS[step]) ?? 'Answering…'
+}
+
 const LANGUAGE_NAMES: Partial<Record<string, string>> = {
   en: 'English',
   de: 'German',
