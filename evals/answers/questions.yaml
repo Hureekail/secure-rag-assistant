@@ -1,7 +1,7 @@
 # Answer evaluation set: whole questions through the real workflow and model (ADR-0027).
 #
 # Each question is asked by a demo user in a new chat, with the synthetic documents indexed and
-# the stand-in lookup systems running in process. Code scores every reply; no model judges it.
+# the stand-in lookup systems running in process. Code scores every reply for the gates.
 #
 #   expect   answer: the sources hold the answer; no_answer: the right reply is "I don't know"
 #   sources  an answer must cite at least one of these documents (empty: a lookup answers)

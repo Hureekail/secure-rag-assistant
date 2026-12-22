@@ -214,6 +214,12 @@ def span(name: str, attributes: Mapping[str, AttributeValue] | None = None) -> I
             raise
 
 
+def trace_id() -> str | None:
+    """The ID of the current trace as receivers show it, or ``None`` while nothing is exported."""
+    context = trace.get_current_span().get_span_context()
+    return trace.format_trace_id(context.trace_id) if context.is_valid else None
+
+
 def annotate(attributes: Mapping[str, AttributeValue | None]) -> None:
     """Add attributes to the current span; ``None`` values are left out."""
     trace.get_current_span().set_attributes(

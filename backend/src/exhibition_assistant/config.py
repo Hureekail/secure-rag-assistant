@@ -129,6 +129,9 @@ class Settings(BaseSettings):
     # On adds the masked text of questions, prompts and answers to the traces: what the model
     # provider gets, before placeholders are filled in again (ADR-0026).
     telemetry_text: bool = False
+    # On also sends each answer's rating as a score on its trace, when the traces go to Langfuse:
+    # the endpoint must then be Langfuse's, ending in /api/public/otel (ADR-0032).
+    telemetry_ratings: bool = False
     llm_daily_request_limits: dict[str, int] = Field(
         default_factory=lambda: {"gemini-3.5-flash": 20}
     )
@@ -215,6 +218,16 @@ class Settings(BaseSettings):
             msg = "telemetry_endpoint takes no query, fragment or credentials; use the headers"
             raise ValueError(msg)
         return value.strip()
+
+    @model_validator(mode="after")
+    def _ratings_go_to_langfuse(self) -> Self:
+        if self.telemetry_ratings and not (
+            self.telemetry_endpoint
+            and self.telemetry_endpoint.rstrip("/").endswith("/api/public/otel")
+        ):
+            msg = "telemetry_ratings needs a Langfuse telemetry_endpoint: .../api/public/otel"
+            raise ValueError(msg)
+        return self
 
     @model_validator(mode="after")
     def _production_is_https_only(self) -> Self:

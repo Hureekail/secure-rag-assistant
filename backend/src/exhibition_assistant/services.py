@@ -25,6 +25,8 @@ from exhibition_assistant.llm.model import ChatModel
 from exhibition_assistant.llm.openai_compatible import OpenAICompatibleModel
 from exhibition_assistant.llm.prompting import load_prompts
 from exhibition_assistant.llm.simulated import SimulatedModel
+from exhibition_assistant.observability.scores import LangfuseRatingScores, RatingScores
+from exhibition_assistant.observability.telemetry import parse_headers
 from exhibition_assistant.privacy.masking import Masker
 from exhibition_assistant.privacy.placeholders import DocumentValueVault, PlaceholderVault
 from exhibition_assistant.retrieval.search import Retriever
@@ -142,6 +144,7 @@ def create_assistant(  # noqa: PLR0913 - the workflow's collaborators
     model: ChatModel,
     checkpointer: BaseCheckpointSaver[Any],
     embedder: Embedder | None = None,
+    scores: RatingScores | None = None,
     clock: Clock = utc_now,
 ) -> Assistant:
     return Assistant(
@@ -165,6 +168,19 @@ def create_assistant(  # noqa: PLR0913 - the workflow's collaborators
         support=(
             EmbeddingSupport(embedder, settings.support_threshold) if embedder is not None else None
         ),
+        scores=scores,
+    )
+
+
+def create_rating_scores(settings: Settings, *, http: httpx2.AsyncClient) -> RatingScores | None:
+    """Ratings as scores in Langfuse, when traces go there and ratings are turned on (ADR-0032)."""
+    if not settings.telemetry_ratings or settings.telemetry_endpoint is None:
+        return None
+    return LangfuseRatingScores(
+        http,
+        otel_endpoint=settings.telemetry_endpoint,
+        headers=parse_headers(settings.telemetry_headers.get_secret_value()),
+        environment=settings.environment,
     )
 
 
@@ -200,6 +216,7 @@ async def build_services(settings: Settings) -> AsyncIterator[Services]:
             model=create_model(settings, http=model_http),
             checkpointer=create_checkpointer(checkpoints, settings.session_master_key()),
             embedder=embedder,
+            scores=create_rating_scores(settings, http=http),
         )
         citations = CitedFiles(
             pool=pool,

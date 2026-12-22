@@ -33,6 +33,7 @@ from exhibition_assistant.clock import Clock
 from exhibition_assistant.llm.model import ChatModel, ModelBusyError, ModelUnavailableError
 from exhibition_assistant.llm.prompting import Prompts
 from exhibition_assistant.observability import telemetry
+from exhibition_assistant.observability.scores import RatingScores
 from exhibition_assistant.privacy.placeholders import (
     DocumentValueVault,
     Placeholder,
@@ -152,6 +153,7 @@ class Assistant:
         clock: Clock,
         limits: Limits | None = None,
         support: SupportScorer | None = None,
+        scores: RatingScores | None = None,
     ) -> None:
         self._parts = Collaborators(
             store=store,
@@ -167,6 +169,7 @@ class Assistant:
             support=support,
         )
         self._metrics = metrics
+        self._scores = scores
         self._checkpointer = checkpointer
         self._graph = build_question_graph(self._parts.limits, checkpointer)
         self._graph_version = graph_version(self._graph, prompts.version)
@@ -218,13 +221,16 @@ class Assistant:
     async def rate(
         self, session: Session, chat_id: UUID, message_id: UUID, rating: Rating | None
     ) -> None:
-        """Set or take back the user's thumbs up or down on an answer (ADR-0024)."""
+        """Set or take back the user's thumbs up or down on an answer (ADR-0024), and mirror it
+        on the answer's trace in Langfuse when that is on (ADR-0032)."""
         chat = await self._own_chat(session, chat_id)
-        result = await self._parts.store.rate(chat.id, message_id, rating)
+        result, trace_id = await self._parts.store.rate(chat.id, message_id, rating)
         if result == "not_found":
             raise MessageNotFoundError
         if result == "not_an_answer":
             raise NotAnAnswerError
+        if self._scores is not None and trace_id is not None:
+            await self._scores.rated(message_id, trace_id, rating)
 
     # ---- one question ----
 

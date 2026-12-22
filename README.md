@@ -199,7 +199,7 @@ Decision records: [docs/adr](docs/adr/README.md).
 search and grounding sets, and checks the release gates in
 [evals/gates.yaml](evals/gates.yaml): correct answers, valid sources, correct "I don't know",
 asking for an ID only when one is missing, no other venue's data, no restricted value sent to the model or shown in an answer, injected
-tool requests blocked, and answer time. Every score comes from code; no model judges another
+tool requests blocked, and answer time. Every gate is scored by code; no model decides one
 ([ADR-0027](docs/adr/0027-langfuse-evaluation-runner.md)).
 
 The questions cover all four languages, answers from documents and from lookups, data of a
@@ -266,6 +266,15 @@ replies, `TELEMETRY_TEXT=true` ([ADR-0026](docs/adr/0026-masked-text-in-traces.m
 authorization header that Langfuse's
 [OpenTelemetry guide](https://langfuse.com/integrations/native/opentelemetry) gives in
 `secrets/telemetry_headers`. Text leaves only as the model provider gets it: masked.
+
+**Ratings, judges and review (optional).** With traces going to Langfuse, `TELEMETRY_RATINGS=true`
+sends each thumbs up or down as the score `user_rating` on the answer's trace. Two judges set up
+in Langfuse score every answer generation: `grounded` (are the statements in the sources?) and
+`answer-checks` (`missed_answer`, `same_language`, `on_topic`). Their prompts and settings are
+in [evals/judges](evals/judges/README.md); they are signals beside the code-scored gates, never
+gates ([ADR-0032](docs/adr/0032-judges-and-ratings-in-langfuse.md)). Answers rated down or
+flagged go to the review queue "Answers to review"; a wrong one becomes a question in
+`evals/answers/questions.yaml`.
 
 ## Quick start
 

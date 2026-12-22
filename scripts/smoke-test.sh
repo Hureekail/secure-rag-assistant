@@ -225,7 +225,7 @@ printf '%s' "$user_token" | api /fleet/v1/transports/TR-1 > "$work/transport"
 pass "existing-api: fleet lookup with the user's token"
 
 # ---- the assistant's own login: backend-for-frontend, server-side session ----
-[ "$(app_sql 'SELECT version_num FROM alembic_version')" = 0008 ] \
+[ "$(app_sql 'SELECT version_num FROM alembic_version')" = 0009 ] \
   || fail "db: migrations not applied"
 pass "db: migrations applied by the migrate service"
 

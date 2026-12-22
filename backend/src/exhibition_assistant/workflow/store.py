@@ -1,6 +1,7 @@
 """Chats, their masked messages and sealed placeholders, kept in Postgres (migration 0003).
 
-An answer also keeps its user's rating, thumbs up or down (migration 0007, ADR-0024).
+An answer also keeps its user's rating, thumbs up or down (migration 0007, ADR-0024), and each
+turn the ID of the trace that answered it, when traces are exported (migration 0009, ADR-0032).
 """
 
 from collections.abc import Mapping, Sequence
@@ -55,6 +56,7 @@ class StoredMessage:
     duration_ms: int
     created_at: datetime
     rating: Rating | None = None  # the user's own; answers only
+    trace_id: str | None = None  # of the request that answered it, when traces are exported
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,15 +103,18 @@ class ChatStore(Protocol):
         """
         ...
 
-    async def rate(self, chat_id: UUID, message_id: UUID, rating: Rating | None) -> RateResult:
-        """Set or take back the rating of an answer in this chat."""
+    async def rate(
+        self, chat_id: UUID, message_id: UUID, rating: Rating | None
+    ) -> tuple[RateResult, str | None]:
+        """Set or take back the rating of an answer in this chat; once rated, also the trace ID
+        of the answer, if it has one."""
         ...
 
 
 _MESSAGE_COLUMNS: Final = (
     "id, chat_id, question, answer, outcome, blocked_reason, sources, tool, tool_outcome,"
     " tool_requests, tool_rejections, provider, models, prompt_version, input_tokens,"
-    " output_tokens, duration_ms, created_at"
+    " output_tokens, duration_ms, created_at, trace_id"
 )
 _SELECT_MESSAGE: Final = f"{_MESSAGE_COLUMNS}, rating"
 _RATING_VALUES: Final[dict[Rating, int]] = {"up": 1, "down": -1}
@@ -225,7 +230,8 @@ class PostgresChatStore:
             cursor = connection.cursor()
             await cursor.execute(
                 f"INSERT INTO app.chat_messages ({_MESSAGE_COLUMNS})"  # noqa: S608
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
+                " %s)"
                 " ON CONFLICT (id) DO NOTHING",
                 (
                     message.id, message.chat_id, message.question, message.answer,
@@ -233,7 +239,7 @@ class PostgresChatStore:
                     message.tool, message.tool_outcome, message.tool_requests,
                     message.tool_rejections, message.provider, Jsonb(dict(message.models)),
                     message.prompt_version, message.input_tokens, message.output_tokens,
-                    message.duration_ms, message.created_at,
+                    message.duration_ms, message.created_at, message.trace_id,
                 ),
             )  # fmt: skip
             if cursor.rowcount == 0:
@@ -263,22 +269,25 @@ class PostgresChatStore:
                 (message.created_at, message.chat_id),
             )
 
-    async def rate(self, chat_id: UUID, message_id: UUID, rating: Rating | None) -> RateResult:
+    async def rate(
+        self, chat_id: UUID, message_id: UUID, rating: Rating | None
+    ) -> tuple[RateResult, str | None]:
         value = None if rating is None else _RATING_VALUES[rating]
         async with self._pool.connection() as connection:
             cursor = await connection.execute(
                 "UPDATE app.chat_messages SET rating = %s"
-                " WHERE id = %s AND chat_id = %s AND outcome = 'answered'",
+                " WHERE id = %s AND chat_id = %s AND outcome = 'answered' RETURNING trace_id",
                 (value, message_id, chat_id),
             )
-            if cursor.rowcount == 1:
-                return "rated"
+            row = await cursor.fetchone()
+            if row is not None:
+                return "rated", row[0]
             cursor = await connection.execute(
                 "SELECT 1 FROM app.chat_messages WHERE id = %s AND chat_id = %s",
                 (message_id, chat_id),
             )
             found = await cursor.fetchone() is not None
-            return "not_an_answer" if found else "not_found"
+            return ("not_an_answer" if found else "not_found"), None
 
 
 def _chat(row: Sequence[Any]) -> Chat:
@@ -308,4 +317,5 @@ def _message(row: Mapping[str, Any]) -> StoredMessage:
         duration_ms=row["duration_ms"],
         created_at=row["created_at"],
         rating=None if row["rating"] is None else _RATINGS[row["rating"]],
+        trace_id=row["trace_id"],
     )

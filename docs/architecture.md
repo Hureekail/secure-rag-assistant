@@ -507,7 +507,7 @@ focus, and a table of the same numbers.
 | `migrate.py`, `migrations/` | Alembic migrations, then LangGraph's own checkpoint tables, applied by the `migrate` service | M2 |
 | `api/progress.py` | A question's steps and answer as server-sent events, in a task that outlives the request | v2 |
 | `shutdown.py` | Tells the assistant about a stop signal before the web server acts on it | v2 |
-| `observability/` | JSON logs without user text, request IDs, the optional OpenTelemetry export of logs and traces ([ADR-0025](adr/0025-optional-opentelemetry-export.md)) | M0, M7+ |
+| `observability/` | JSON logs without user text, request IDs, the optional OpenTelemetry export of logs and traces ([ADR-0025](adr/0025-optional-opentelemetry-export.md)), answer ratings as Langfuse scores ([ADR-0032](adr/0032-judges-and-ratings-in-langfuse.md)) | M0, M7+ |
 | `api/` | Health probes, chats and questions, cited PDFs, admin metrics, the user's own numbers | M0, M5, M7 |
 | `auth/` | OIDC login (backend-for-frontend), sealed tokens, server-side sessions, CSRF checks, groups to venues, tools and roles | M2, M7 |
 | `privacy/` | Presidio masking (EN/UK/DE/FR), numbered placeholders and their sealed store | M3, M5 |
@@ -554,7 +554,9 @@ focus, and a table of the same numbers.
 - Logs and traces can be sent to an OpenTelemetry system the operator connects; the export is
   off by default and carries the same fields as the logs, never user text
   ([ADR-0025](adr/0025-optional-opentelemetry-export.md)), unless masked text is turned on
-  ([ADR-0026](adr/0026-masked-text-in-traces.md)).
+  ([ADR-0026](adr/0026-masked-text-in-traces.md)). With Langfuse as the receiver, a rating can
+  follow as a score holding the trace ID and the value only, and judges in Langfuse score the
+  masked answers ([ADR-0032](adr/0032-judges-and-ratings-in-langfuse.md)).
 - The ingestion worker has its own SSO client, limited to the client-credentials grant; the
   document store accepts it for listings and files only, and the lookup APIs refuse it.
 - Model files are pinned by revision, size and SHA-256, and checked when the image is built and

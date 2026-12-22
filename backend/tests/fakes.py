@@ -28,6 +28,7 @@ from exhibition_assistant.ingestion.chunking import split_sentences
 from exhibition_assistant.llm.model import ChatModel, Completion, Message, Purpose
 from exhibition_assistant.llm.prompting import load_prompts
 from exhibition_assistant.llm.simulated import SimulatedModel
+from exhibition_assistant.observability.scores import RatingScores
 from exhibition_assistant.privacy.masking import EMAIL, PHONE
 from exhibition_assistant.privacy.placeholders import (
     DocumentValueVault,
@@ -565,14 +566,16 @@ class MemoryChatStore:
         chat = self.chats[message.chat_id]
         self.chats[chat.id] = replace(chat, updated_at=max(chat.updated_at, message.created_at))
 
-    async def rate(self, chat_id: UUID, message_id: UUID, rating: Rating | None) -> RateResult:
+    async def rate(
+        self, chat_id: UUID, message_id: UUID, rating: Rating | None
+    ) -> tuple[RateResult, str | None]:
         for index, message in enumerate(self.stored):
             if message.id == message_id and message.chat_id == chat_id:
                 if message.outcome != "answered":
-                    return "not_an_answer"
+                    return "not_an_answer", None
                 self.stored[index] = replace(message, rating=rating)
-                return "rated"
-        return "not_found"
+                return "rated", message.trace_id
+        return "not_found", None
 
 
 class RecordingModel:
@@ -733,6 +736,7 @@ def make_assistant(  # noqa: PLR0913 - every collaborator can be replaced
     prompt_version: str = "v5",
     support: SupportScorer | None = None,
     checkpointer: BaseCheckpointSaver[Any] | None = None,
+    scores: RatingScores | None = None,
 ) -> Assistant:
     return Assistant(
         store=store or MemoryChatStore(),
@@ -749,7 +753,18 @@ def make_assistant(  # noqa: PLR0913 - every collaborator can be replaced
         clock=clock,
         limits=limits,
         support=support,
+        scores=scores,
     )
+
+
+class RecordingScores:
+    """Keeps every rating the assistant would send to Langfuse (ADR-0032)."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[UUID, str, Rating | None]] = []
+
+    async def rated(self, message_id: UUID, trace_id: str, rating: Rating | None) -> None:
+        self.sent.append((message_id, trace_id, rating))
 
 
 class FixedSupport:

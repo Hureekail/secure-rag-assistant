@@ -153,6 +153,7 @@ async def store(state: QuestionState, runtime: Runtime[QuestionContext]) -> Ques
         output_tokens=sum(call.output_tokens for call in calls),
         duration_ms=round(context.elapsed_ms()),
         created_at=parts.clock(),
+        trace_id=telemetry.trace_id(),
     )
     reviews = _reviews(documents, lookup, verdict)
     # Of the document values, the chat keeps only those its answer and excerpts show

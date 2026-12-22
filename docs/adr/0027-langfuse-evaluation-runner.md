@@ -1,6 +1,7 @@
 # 0027. An evaluation runner with Langfuse experiments, started by hand
 
-- Status: Accepted
+- Status: Accepted, amended by [ADR-0032](0032-judges-and-ratings-in-langfuse.md): model judges
+  in Langfuse score answers beside the code scores, as signals, never gates
 - Date: 2026-12-15
 
 ## Context

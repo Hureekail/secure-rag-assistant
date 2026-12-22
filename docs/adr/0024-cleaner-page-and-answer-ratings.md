@@ -2,7 +2,8 @@
 
 - Status: Accepted (amends [ADR-0018](0018-minimal-chat-page.md),
   [ADR-0020](0020-own-metrics-and-admin-page.md) and
-  [ADR-0023](0023-chat-history-venue-choice-and-own-stats.md))
+  [ADR-0023](0023-chat-history-venue-choice-and-own-stats.md)), amended by
+  [ADR-0032](0032-judges-and-ratings-in-langfuse.md): a rating may also become a score in Langfuse
 - Date: 2026-12-14
 
 ## Context
